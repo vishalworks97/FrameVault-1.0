@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "cd frontend && npm install && npm run build && node -e \"const fs=require('fs'),path=require('path'); for(const sub of ['posters','actors']){ fs.mkdirSync(path.join('dist','assets',sub),{recursive:true}); for(const f of fs.readdirSync(path.join('..','assets',sub))) fs.copyFileSync(path.join('..','assets',sub,f), path.join('dist','assets',sub,f)); }\"",
+  "buildCommand": "cd frontend && npm install && npm run build && node ../scripts/copy-assets.js",
   "outputDirectory": "frontend/dist",
   "functions": {
     "api/index.py": {
