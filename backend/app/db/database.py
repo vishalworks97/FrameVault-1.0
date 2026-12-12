@@ -1,10 +1,13 @@
 from contextlib import contextmanager
 from pathlib import Path
 import sqlite3
+import threading
 
-from app.core.config import BASE_DIR
+from app.core.config import DEFAULT_DB_PATH
 
-DB_PATH = Path(BASE_DIR / "cinema_noir.db")
+DB_PATH = Path(DEFAULT_DB_PATH)
+_INIT_LOCK = threading.Lock()
+_INITIALIZED_DBS: set[str] = set()
 
 
 def get_db_path() -> Path:
@@ -14,20 +17,37 @@ def get_db_path() -> Path:
 def set_db_path(path: Path) -> None:
     global DB_PATH
     DB_PATH = Path(path)
+    with _INIT_LOCK:
+        _INITIALIZED_DBS.discard(str(DB_PATH.resolve()))
 
 
 def create_connection(db_path: Path | None = None) -> sqlite3.Connection:
-    target = db_path or DB_PATH
+    target = Path(db_path or DB_PATH)
+    target.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(target), check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
     return conn
 
 
+def ensure_initialized(conn: sqlite3.Connection, db_path: Path | None = None) -> None:
+    key = str((Path(db_path or DB_PATH)).resolve())
+    if key in _INITIALIZED_DBS:
+        return
+    with _INIT_LOCK:
+        if key in _INITIALIZED_DBS:
+            return
+        init_schema(conn)
+        from app.db.seed import seed_database
+        seed_database(conn)
+        _INITIALIZED_DBS.add(key)
+
+
 @contextmanager
 def get_db():
     conn = create_connection()
     try:
+        ensure_initialized(conn)
         yield conn
         conn.commit()
     except Exception:

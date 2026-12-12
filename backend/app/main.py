@@ -6,16 +6,14 @@ from fastapi.staticfiles import StaticFiles
 
 from app.core.config import ASSETS_DIR, FRONTEND_DIST_DIR
 from app.core.exceptions import DomainError
-from app.db.database import create_connection, init_schema
-from app.db.seed import seed_database
+from app.db.database import create_connection, ensure_initialized
 from app.routers import actors, auth, directors, genres, movies, reviews, watchlist
 
 
 def initialize_database() -> None:
     conn = create_connection()
     try:
-        init_schema(conn)
-        seed_database(conn)
+        ensure_initialized(conn)
     finally:
         conn.close()
 
