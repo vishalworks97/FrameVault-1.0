@@ -1,32 +1,15 @@
-### IntelliJ IDEA ###
-out/
-!**/src/main/**/out/
-!**/src/test/**/out/
-.kotlin
-Cinema Noir.iml
-.idea
+# Python
+__pycache__/
+*.py[cod]
+*.db
+.pytest_cache/
+.venv/
 
-### Eclipse ###
-.apt_generated
-.classpath
-.factorypath
-.project
-.settings
-.springBeans
-.sts4-cache
-bin/
-!**/src/main/**/bin/
-!**/src/test/**/bin/
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
 
-### NetBeans ###
-/nbproject/private/
-/nbbuild/
-/dist/
-/nbdist/
-/.nb-gradle/
-
-### VS Code ###
-.vscode/
-
-### Mac OS ###
+# OS / IDE
 .DS_Store
+.vscode/
+.idea/
