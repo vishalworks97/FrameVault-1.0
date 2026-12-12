@@ -1,1 +1,67 @@
-# cinema-noir-py
+# 🎬 Cinema Noir (Python + React Edition)
+
+A full-stack **Movie Catalog, Reviews & Watchlist Platform** completely rebuilt with a **Python FastAPI** layered backend, normalized **SQLite** relational database (matching the 10-table 3NF ER design), and a modern **React + Vite + Tailwind CSS** Neo-Noir frontend.
+
+## Architecture
+
+```text
+Cinema-Noir/
+├── assets/
+│   ├── posters/            # 97 film poster images
+│   └── actors/             # 101 actor portrait images
+├── backend/
+│   ├── app/
+│   │   ├── core/           # Config, PBKDF2 password hashing, JWT auth, domain exceptions
+│   │   ├── db/             # SQLite 3NF DDL schema & auto-seed (97 movies, 101 actors, 49 directors, 17 genres)
+│   │   ├── models/         # Domain dataclasses
+│   │   ├── schemas/        # Pydantic v2 DTOs
+│   │   ├── repositories/   # Parameterized SQL DAO layer
+│   │   ├── services/       # Business rules & duplicate/ownership validation
+│   │   ├── routers/        # FastAPI REST endpoints
+│   │   └── main.py         # App entrypoint, CORS, /assets & React SPA serving
+│   ├── tests/
+│   │   └── test_api.py     # Pytest end-to-end API & asset test suite
+│   └── requirements.txt
+└── frontend/               # React 19 + Vite + Tailwind CSS SPA
+    ├── src/
+    │   ├── components/     # Navbar, MovieCard, FilmographyModal
+    │   ├── context/        # AuthContext (JWT session + live Watchlist sync)
+    │   ├── pages/          # BrowsePage, MovieDetailsPage, DirectoryPage, WatchlistPage, AuthPage
+    │   └── services/       # Centralized API client
+    └── package.json
+```
+
+## Running the Project
+
+### 1. Start the Python Backend (Serves API + Built Frontend + Assets)
+```bash
+cd backend
+pip install -r requirements.txt
+uvicorn app.main:app --host 0.0.0.0 --port 8000
+```
+Open `http://localhost:8000` (or `http://localhost:8000/docs` for interactive Swagger API documentation).
+
+### 2. Frontend Development Mode (Optional Hot Reload)
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+### 3. Run Backend Tests
+```bash
+cd backend
+pytest -v
+```
+
+## Deploy on Vercel
+
+This repository is pre-configured for one-click deployment on **Vercel** via `vercel.json`, `api/index.py`, and root `requirements.txt`:
+
+1. Import `vishalworks97/cinema-noir-py` in the Vercel Dashboard.
+2. Keep the Root Directory as `./` (Vercel auto-detects `vercel.json`).
+3. Click **Deploy**:
+   - Vercel builds the React + Vite frontend into `frontend/dist` and copies `assets/posters` and `assets/actors` into `frontend/dist/assets/` for CDN serving.
+   - Vercel deploys the FastAPI backend as a Python Serverless Function at `api/index.py` serving `/api/*` and `/docs` (with SQLite initialized in `/tmp/cinema_noir.db` on Vercel).
+4. *(Optional)* Set `CINEMA_NOIR_SECRET` in Vercel Environment Variables for production JWT signing.
+
