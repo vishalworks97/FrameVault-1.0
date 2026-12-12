@@ -53,3 +53,15 @@ npm run dev
 cd backend
 pytest -v
 ```
+
+## Deploy on Vercel
+
+This repository is pre-configured for one-click deployment on **Vercel** via `vercel.json`, `api/index.py`, and root `requirements.txt`:
+
+1. Import `vishalworks97/cinema-noir-py` in the Vercel Dashboard.
+2. Keep the Root Directory as `./` (Vercel auto-detects `vercel.json`).
+3. Click **Deploy**:
+   - Vercel builds the React + Vite frontend into `frontend/dist` and copies `assets/posters` and `assets/actors` into `frontend/dist/assets/` for CDN serving.
+   - Vercel deploys the FastAPI backend as a Python Serverless Function at `api/index.py` serving `/api/*` and `/docs` (with SQLite initialized in `/tmp/cinema_noir.db` on Vercel).
+4. *(Optional)* Set `CINEMA_NOIR_SECRET` in Vercel Environment Variables for production JWT signing.
+
