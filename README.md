@@ -1,11 +1,13 @@
-# 🎬 Cinema Noir (Python + React Edition)
+# 🎞️ FrameVault
 
-A full-stack **Movie Catalog, Reviews & Watchlist Platform** completely rebuilt with a **Python FastAPI** layered backend, normalized **SQLite** relational database (matching the 10-table 3NF ER design), and a modern **React + Vite + Tailwind CSS** Neo-Noir frontend.
+A full-stack **Film Archive, Reviews & Watchlist Platform** built with a **Python FastAPI** layered backend, normalized **SQLite** relational database (10-table 3NF schema), and a modern **React + Vite + Tailwind CSS** editorial gallery frontend.
 
 ## Architecture
 
 ```text
-Cinema-Noir/
+FrameVault/
+├── api/
+│   └── index.py            # Vercel Python Serverless entrypoint
 ├── assets/
 │   ├── posters/            # 97 film poster images
 │   └── actors/             # 101 actor portrait images
@@ -20,18 +22,22 @@ Cinema-Noir/
 │   │   ├── routers/        # FastAPI REST endpoints
 │   │   └── main.py         # App entrypoint, CORS, /assets & React SPA serving
 │   ├── tests/
-│   │   └── test_api.py     # Pytest end-to-end API & asset test suite
+│   │   └── test_api.py     # Pytest end-to-end API & static asset test suite
 │   └── requirements.txt
-└── frontend/               # React 19 + Vite + Tailwind CSS SPA
-    ├── src/
-    │   ├── components/     # Navbar, MovieCard, FilmographyModal
-    │   ├── context/        # AuthContext (JWT session + live Watchlist sync)
-    │   ├── pages/          # BrowsePage, MovieDetailsPage, DirectoryPage, WatchlistPage, AuthPage
-    │   └── services/       # Centralized API client
-    └── package.json
+├── frontend/               # React 19 + Vite + Tailwind CSS SPA
+│   ├── src/
+│   │   ├── components/     # Navbar, MovieCard, FilmographyDrawer
+│   │   ├── context/        # AuthContext + ThemeContext (JWT session, Watchlist & Light/Dark sync)
+│   │   ├── pages/          # BrowsePage, MovieDetailsPage, DirectoryPage, WatchlistPage, AuthPage
+│   │   └── services/       # Centralized API client
+│   └── package.json
+├── scripts/
+│   └── copy-assets.js      # Copies posters & actors into frontend/dist/assets on build
+├── requirements.txt        # Root runtime dependencies for Vercel Python
+└── vercel.json             # Full-stack Vercel routing & build config
 ```
 
-## Running the Project
+## Running the Project Locally
 
 ### 1. Start the Python Backend (Serves API + Built Frontend + Assets)
 ```bash
@@ -58,10 +64,9 @@ pytest -v
 
 This repository is pre-configured for one-click deployment on **Vercel** via `vercel.json`, `api/index.py`, and root `requirements.txt`:
 
-1. Import `vishalworks97/cinema-noir-py` in the Vercel Dashboard.
+1. Import `vishalworks97/framevault` in the Vercel Dashboard.
 2. Keep the Root Directory as `./` (Vercel auto-detects `vercel.json`).
 3. Click **Deploy**:
-   - Vercel builds the React + Vite frontend into `frontend/dist` and copies `assets/posters` and `assets/actors` into `frontend/dist/assets/` for CDN serving.
-   - Vercel deploys the FastAPI backend as a Python Serverless Function at `api/index.py` serving `/api/*` and `/docs` (with SQLite initialized in `/tmp/cinema_noir.db` on Vercel).
-4. *(Optional)* Set `CINEMA_NOIR_SECRET` in Vercel Environment Variables for production JWT signing.
-
+   - Vercel builds the React + Vite frontend into `frontend/dist` and runs `scripts/copy-assets.js` to bundle `assets/posters` and `assets/actors` for fast CDN serving.
+   - Vercel deploys the FastAPI backend as a Python Serverless Function at `api/index.py` serving `/api/*` and `/docs` (with SQLite initialized in `/tmp/framevault.db` on Vercel).
+4. *(Optional)* Set `FRAMEVAULT_SECRET` in Vercel Environment Variables for production JWT signing.
