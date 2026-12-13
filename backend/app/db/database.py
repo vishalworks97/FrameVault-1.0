@@ -230,10 +230,9 @@ def _connect_mysql(params: dict[str, Any]) -> DatabaseConnection:
     try:
         conn = pymysql.connect(**connect_kwargs)
     except pymysql.err.OperationalError as exc:
-        # On local MySQL installations, automatically create the target database if it does not exist yet.
-        is_local = params["host"] in ("localhost", "127.0.0.1", "::1")
+        # Automatically create the target database if it does not exist yet (e.g., fresh local MySQL or TiDB Cloud).
         db_name = params["database"]
-        if exc.args and exc.args[0] == 1049 and is_local and _VALID_DB_NAME_RE.match(db_name):
+        if exc.args and exc.args[0] == 1049 and _VALID_DB_NAME_RE.match(db_name):
             bootstrap_kwargs = {k: v for k, v in connect_kwargs.items() if k != "database"}
             boot_conn = pymysql.connect(**bootstrap_kwargs)
             try:
