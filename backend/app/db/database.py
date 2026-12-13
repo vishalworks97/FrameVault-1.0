@@ -1,20 +1,25 @@
 from contextlib import contextmanager
+import logging
 from pathlib import Path
+import re
 import sqlite3
 import ssl
 import threading
 from typing import Any, Iterable, Optional
 from urllib.parse import parse_qs, unquote, urlparse
 
-import pg8000.dbapi
+import pymysql
 
-from app.core.config import DATABASE_URL, DEFAULT_DB_PATH
+from app.core import config as app_config
 
-DB_PATH = Path(DEFAULT_DB_PATH)
+logger = logging.getLogger("framevault.db")
+
+DB_PATH = Path(app_config.DEFAULT_DB_PATH)
 _INIT_LOCK = threading.Lock()
 _INITIALIZED_DBS: set[str] = set()
+_VALID_DB_NAME_RE = re.compile(r"^[A-Za-z0-9_]{1,64}$")
 
-INTEGRITY_ERRORS = (sqlite3.IntegrityError, pg8000.dbapi.IntegrityError)
+INTEGRITY_ERRORS = (sqlite3.IntegrityError, pymysql.err.IntegrityError)
 
 
 class CaseInsensitiveRow:
@@ -56,9 +61,10 @@ class CursorAdapter:
 
 
 def _translate_placeholders(sql: str, dialect: str) -> str:
-    if dialect != "postgres":
+    if dialect != "mysql":
         return sql
-    # Translate ? placeholders to %s outside single-quoted string literals
+    # Translate ? placeholders to %s outside single-quoted string literals,
+    # and escape literal % characters as %% so PyMySQL formatting works safely.
     out: list[str] = []
     in_quote = False
     i = 0
@@ -71,6 +77,8 @@ def _translate_placeholders(sql: str, dialect: str) -> str:
                 continue
             in_quote = not in_quote
             out.append(ch)
+        elif ch == "%":
+            out.append("%%")
         elif ch == "?" and not in_quote:
             out.append("%s")
         else:
@@ -80,7 +88,7 @@ def _translate_placeholders(sql: str, dialect: str) -> str:
 
 
 class DatabaseConnection:
-    """Unified connection facade supporting SQLite locally and Cloud PostgreSQL (Neon/Supabase) via DATABASE_URL."""
+    """Unified connection facade supporting MySQL (Cloud/Local via PyMySQL) and SQLite fallback."""
 
     def __init__(self, raw_conn: Any, dialect: str, target_key: str):
         self.raw_conn = raw_conn
@@ -94,12 +102,27 @@ class DatabaseConnection:
         return CursorAdapter(cur, self.dialect)
 
     def insert_returning_id(self, sql: str, params: Iterable[Any], id_col: str) -> int:
-        if self.dialect == "postgres":
-            cur = self.execute(f"{sql.rstrip().rstrip(';')} RETURNING {id_col}", params)
-            row = cur.fetchone()
-            return int(row[0])
         cur = self.execute(sql, params)
         return int(cur.lastrowid)
+
+    def insert_ignore(
+        self,
+        table: str,
+        columns: tuple[str, ...] | list[str],
+        params: Iterable[Any],
+    ) -> CursorAdapter:
+        cols_sql = ", ".join(columns)
+        placeholders = ", ".join("?" for _ in columns)
+        if self.dialect == "mysql":
+            # ON DUPLICATE KEY UPDATE ignores duplicate unique keys while still enforcing FK/NOT NULL checks.
+            col0 = columns[0]
+            sql = (
+                f"INSERT INTO {table} ({cols_sql}) VALUES ({placeholders}) "
+                f"ON DUPLICATE KEY UPDATE {col0} = {col0}"
+            )
+        else:
+            sql = f"INSERT INTO {table} ({cols_sql}) VALUES ({placeholders}) ON CONFLICT DO NOTHING"
+        return self.execute(sql, params)
 
     def executescript(self, script: str) -> None:
         if self.dialect == "sqlite":
@@ -121,27 +144,113 @@ class DatabaseConnection:
         self.raw_conn.close()
 
 
-def _is_postgres_url(url: str) -> bool:
-    return url.startswith("postgres://") or url.startswith("postgresql://")
-
-
-def _connect_postgres(url: str) -> DatabaseConnection:
-    parsed = urlparse(url)
-    query = parse_qs(parsed.query)
-    ssl_mode = query.get("sslmode", ["require"])[0]
-    ssl_ctx = None
-    if ssl_mode != "disable":
-        ssl_ctx = ssl.create_default_context()
-
-    conn = pg8000.dbapi.connect(
-        user=unquote(parsed.username or ""),
-        password=unquote(parsed.password or ""),
-        host=parsed.hostname or "localhost",
-        port=parsed.port or 5432,
-        database=parsed.path.lstrip("/") or "postgres",
-        ssl_context=ssl_ctx,
+def _is_mysql_url(url: str) -> bool:
+    lowered = url.strip().lower()
+    return (
+        lowered.startswith("mysql://")
+        or lowered.startswith("mysql+pymysql://")
+        or lowered.startswith("mysql2://")
     )
-    return DatabaseConnection(conn, "postgres", f"pg:{parsed.hostname}:{parsed.path}")
+
+
+def _build_mysql_ssl_context(host: str, ssl_mode: str = "", ssl_ca: str = "") -> Optional[ssl.SSLContext]:
+    mode = ssl_mode.strip().lower()
+    if mode in ("disable", "disabled", "false", "0", "no"):
+        return None
+    if ssl_ca:
+        ctx = ssl.create_default_context(cafile=ssl_ca)
+        ctx.verify_flags &= ~ssl.VERIFY_X509_STRICT
+        return ctx
+    is_local = host in ("localhost", "127.0.0.1", "::1")
+    if mode in ("require", "required", "verify_ca", "verify_identity", "true", "1", "yes") or not is_local:
+        ctx = ssl.create_default_context()
+        ctx.verify_flags &= ~ssl.VERIFY_X509_STRICT
+        return ctx
+    return None
+
+
+def _parse_mysql_connection_params() -> Optional[dict[str, Any]]:
+    raw_url = app_config.MYSQL_URL or app_config.DATABASE_URL
+    if raw_url and _is_mysql_url(raw_url):
+        parsed = urlparse(raw_url)
+        query = parse_qs(parsed.query)
+        host = parsed.hostname or "localhost"
+        port = parsed.port or 3306
+        user = unquote(parsed.username or "root")
+        password = unquote(parsed.password or "")
+        database = parsed.path.lstrip("/") or "framevault"
+        ssl_mode = (
+            query.get("sslmode")
+            or query.get("ssl-mode")
+            or query.get("ssl")
+            or [app_config.MYSQL_SSL_MODE]
+        )[0]
+        ssl_ca = unquote((query.get("sslca") or query.get("ssl-ca") or [""])[0])
+        return {
+            "host": host,
+            "port": port,
+            "user": user,
+            "password": password,
+            "database": database,
+            "ssl": _build_mysql_ssl_context(host, ssl_mode, ssl_ca),
+        }
+
+    if raw_url and (raw_url.startswith("postgres://") or raw_url.startswith("postgresql://")):
+        logger.warning(
+            "Ignoring legacy PostgreSQL DATABASE_URL; configure MYSQL_URL or a mysql:// DATABASE_URL."
+        )
+
+    if app_config.MYSQL_HOST and app_config.MYSQL_USER:
+        host = app_config.MYSQL_HOST
+        return {
+            "host": host,
+            "port": app_config.MYSQL_PORT,
+            "user": app_config.MYSQL_USER,
+            "password": app_config.MYSQL_PASSWORD,
+            "database": app_config.MYSQL_DATABASE,
+            "ssl": _build_mysql_ssl_context(host, app_config.MYSQL_SSL_MODE),
+        }
+    return None
+
+
+def _connect_mysql(params: dict[str, Any]) -> DatabaseConnection:
+    connect_kwargs: dict[str, Any] = {
+        "host": params["host"],
+        "port": params["port"],
+        "user": params["user"],
+        "password": params["password"],
+        "database": params["database"],
+        "charset": "utf8mb4",
+        "autocommit": False,
+        "connect_timeout": 10,
+    }
+    if params.get("ssl") is not None:
+        connect_kwargs["ssl"] = params["ssl"]
+
+    try:
+        conn = pymysql.connect(**connect_kwargs)
+    except pymysql.err.OperationalError as exc:
+        # On local MySQL installations, automatically create the target database if it does not exist yet.
+        is_local = params["host"] in ("localhost", "127.0.0.1", "::1")
+        db_name = params["database"]
+        if exc.args and exc.args[0] == 1049 and is_local and _VALID_DB_NAME_RE.match(db_name):
+            bootstrap_kwargs = {k: v for k, v in connect_kwargs.items() if k != "database"}
+            boot_conn = pymysql.connect(**bootstrap_kwargs)
+            try:
+                cur = boot_conn.cursor()
+                cur.execute(
+                    f"CREATE DATABASE IF NOT EXISTS `{db_name}` "
+                    "CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+                )
+                boot_conn.commit()
+            finally:
+                boot_conn.close()
+            conn = pymysql.connect(**connect_kwargs)
+        else:
+            raise
+
+    target_key = f"mysql:{params['host']}:{params['port']}/{params['database']}"
+    return DatabaseConnection(conn, "mysql", target_key)
 
 
 def get_db_path() -> Path:
@@ -156,8 +265,10 @@ def set_db_path(path: Path) -> None:
 
 
 def create_connection(db_path: Path | None = None) -> DatabaseConnection:
-    if db_path is None and _is_postgres_url(DATABASE_URL):
-        return _connect_postgres(DATABASE_URL)
+    if db_path is None:
+        mysql_params = _parse_mysql_connection_params()
+        if mysql_params is not None:
+            return _connect_mysql(mysql_params)
 
     target = Path(db_path or DB_PATH)
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -172,17 +283,20 @@ def ensure_initialized(conn: DatabaseConnection) -> None:
     with _INIT_LOCK:
         if conn.target_key in _INITIALIZED_DBS:
             return
-        if conn.dialect == "postgres":
-            # Prevent concurrent Vercel cold-start instances from racing on schema/seed
-            conn.execute("SELECT pg_advisory_lock(918273645)")
+        if conn.dialect == "mysql":
+            # Prevent concurrent serverless cold-start instances from racing on schema/seed
+            conn.execute("SELECT GET_LOCK('framevault_init', 30)")
             try:
                 init_schema(conn)
                 from app.db.seed import seed_database
                 seed_database(conn)
                 conn.commit()
             finally:
-                conn.execute("SELECT pg_advisory_unlock(918273645)")
-                conn.commit()
+                try:
+                    conn.execute("SELECT RELEASE_LOCK('framevault_init')")
+                    conn.commit()
+                except Exception:
+                    pass
         else:
             init_schema(conn)
             from app.db.seed import seed_database
@@ -204,99 +318,48 @@ def get_db():
         conn.close()
 
 
-def init_schema(conn: DatabaseConnection) -> None:
-    """Create the normalized 3NF relational schema for either SQLite or PostgreSQL."""
-    pk_type = "SERIAL PRIMARY KEY" if conn.dialect == "postgres" else "INTEGER PRIMARY KEY AUTOINCREMENT"
-    float_type = "DOUBLE PRECISION" if conn.dialect == "postgres" else "REAL"
-    pragma_line = "" if conn.dialect == "postgres" else "PRAGMA foreign_keys = ON;"
-
-    conn.executescript(
-        f"""
-        {pragma_line}
-
-        CREATE TABLE IF NOT EXISTS movies (
-            MovieID       {pk_type},
-            Title         TEXT NOT NULL,
-            ReleaseYear   INTEGER NOT NULL CHECK (ReleaseYear >= 1888),
-            Runtime       INTEGER CHECK (Runtime IS NULL OR Runtime > 0),
-            Description   TEXT,
-            PosterURL     TEXT,
-            ContentRating TEXT
-        );
-
-        CREATE TABLE IF NOT EXISTS actors (
-            ActorID   {pk_type},
-            FullName  TEXT NOT NULL,
-            BirthDate TEXT,
-            PhotoURL  TEXT
-        );
-
-        CREATE TABLE IF NOT EXISTS directors (
-            DirectorID {pk_type},
-            FullName   TEXT NOT NULL,
-            BirthDate  TEXT
-        );
-
-        CREATE TABLE IF NOT EXISTS genres (
-            GenreID   {pk_type},
-            GenreName TEXT NOT NULL UNIQUE
-        );
-
-        CREATE TABLE IF NOT EXISTS users (
-            UserID   {pk_type},
-            Username TEXT NOT NULL UNIQUE,
-            Password TEXT NOT NULL,
-            JoinDate TEXT NOT NULL
-        );
-
-        CREATE TABLE IF NOT EXISTS movie_cast (
-            CastID  {pk_type},
-            MovieID INTEGER NOT NULL,
-            ActorID INTEGER NOT NULL,
-            UNIQUE (MovieID, ActorID),
-            FOREIGN KEY (MovieID) REFERENCES movies(MovieID) ON DELETE CASCADE ON UPDATE CASCADE,
-            FOREIGN KEY (ActorID) REFERENCES actors(ActorID) ON DELETE CASCADE ON UPDATE CASCADE
-        );
-
-        CREATE TABLE IF NOT EXISTS movie_directors (
-            MovieDirectorID {pk_type},
-            MovieID         INTEGER NOT NULL,
-            DirectorID      INTEGER NOT NULL,
-            UNIQUE (MovieID, DirectorID),
-            FOREIGN KEY (MovieID) REFERENCES movies(MovieID) ON DELETE CASCADE ON UPDATE CASCADE,
-            FOREIGN KEY (DirectorID) REFERENCES directors(DirectorID) ON DELETE CASCADE ON UPDATE CASCADE
-        );
-
-        CREATE TABLE IF NOT EXISTS movie_genres (
-            MovieGenreID {pk_type},
-            MovieID      INTEGER NOT NULL,
-            GenreID      INTEGER NOT NULL,
-            UNIQUE (MovieID, GenreID),
-            FOREIGN KEY (MovieID) REFERENCES movies(MovieID) ON DELETE CASCADE ON UPDATE CASCADE,
-            FOREIGN KEY (GenreID) REFERENCES genres(GenreID) ON DELETE CASCADE ON UPDATE CASCADE
-        );
-
-        CREATE TABLE IF NOT EXISTS watchlist (
-            WatchlistID {pk_type},
-            UserID      INTEGER NOT NULL,
-            MovieID     INTEGER NOT NULL,
-            UNIQUE (UserID, MovieID),
-            FOREIGN KEY (UserID) REFERENCES users(UserID) ON DELETE CASCADE ON UPDATE CASCADE,
-            FOREIGN KEY (MovieID) REFERENCES movies(MovieID) ON DELETE CASCADE ON UPDATE CASCADE
-        );
-
-        CREATE TABLE IF NOT EXISTS reviews (
-            ReviewID   {pk_type},
-            UserID     INTEGER NOT NULL,
-            MovieID    INTEGER NOT NULL,
-            Rating     {float_type} NOT NULL CHECK (Rating >= 1.0 AND Rating <= 10.0),
-            ReviewText TEXT,
-            ReviewDate TEXT NOT NULL,
-            UNIQUE (UserID, MovieID),
-            FOREIGN KEY (UserID) REFERENCES users(UserID) ON DELETE CASCADE ON UPDATE CASCADE,
-            FOREIGN KEY (MovieID) REFERENCES movies(MovieID) ON DELETE CASCADE ON UPDATE CASCADE
-        );
-
+def build_schema_ddl(dialect: str) -> str:
+    """Return the normalized 3NF relational DDL script for MySQL or SQLite."""
+    if dialect == "mysql":
+        pk_type = "INT NOT NULL AUTO_INCREMENT PRIMARY KEY"
+        fk_int = "INT"
+        float_type = "DOUBLE"
+        title_type = "VARCHAR(255)"
+        name_type = "VARCHAR(150)"
+        genre_type = "VARCHAR(100)"
+        username_type = "VARCHAR(64)"
+        password_type = "VARCHAR(255)"
+        date_type = "VARCHAR(32)"
+        url_type = "VARCHAR(512)"
+        rating_label_type = "VARCHAR(20)"
+        table_suffix = " ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+        pragma_line = ""
+        movies_idx = ",\n            INDEX idx_movies_title (Title),\n            INDEX idx_movies_year (ReleaseYear)"
+        actors_idx = ",\n            INDEX idx_actors_name (FullName)"
+        users_idx = ",\n            UNIQUE KEY uq_users_username_nocase (Username)"
+        watchlist_idx = ",\n            INDEX idx_watchlist_user (UserID)"
+        reviews_idx = ",\n            INDEX idx_reviews_movie (MovieID)"
+        post_indexes = ""
+    else:
+        pk_type = "INTEGER PRIMARY KEY AUTOINCREMENT"
+        fk_int = "INTEGER"
+        float_type = "REAL"
+        title_type = "TEXT"
+        name_type = "TEXT"
+        genre_type = "TEXT"
+        username_type = "TEXT"
+        password_type = "TEXT"
+        date_type = "TEXT"
+        url_type = "TEXT"
+        rating_label_type = "TEXT"
+        table_suffix = ""
+        pragma_line = "PRAGMA foreign_keys = ON;"
+        movies_idx = ""
+        actors_idx = ""
+        users_idx = ""
+        watchlist_idx = ""
+        reviews_idx = ""
+        post_indexes = """
         CREATE INDEX IF NOT EXISTS idx_movies_title ON movies(Title);
         CREATE INDEX IF NOT EXISTS idx_movies_year ON movies(ReleaseYear);
         CREATE INDEX IF NOT EXISTS idx_actors_name ON actors(FullName);
@@ -304,5 +367,97 @@ def init_schema(conn: DatabaseConnection) -> None:
         CREATE INDEX IF NOT EXISTS idx_watchlist_user ON watchlist(UserID);
         CREATE UNIQUE INDEX IF NOT EXISTS uq_users_username_nocase ON users(LOWER(Username));
         """
-    )
+
+    return f"""
+        {pragma_line}
+
+        CREATE TABLE IF NOT EXISTS movies (
+            MovieID       {pk_type},
+            Title         {title_type} NOT NULL,
+            ReleaseYear   {fk_int} NOT NULL CHECK (ReleaseYear >= 1888),
+            Runtime       {fk_int} CHECK (Runtime IS NULL OR Runtime > 0),
+            Description   TEXT,
+            PosterURL     {url_type},
+            ContentRating {rating_label_type}{movies_idx}
+        ){table_suffix};
+
+        CREATE TABLE IF NOT EXISTS actors (
+            ActorID   {pk_type},
+            FullName  {name_type} NOT NULL,
+            BirthDate {date_type},
+            PhotoURL  {url_type}{actors_idx}
+        ){table_suffix};
+
+        CREATE TABLE IF NOT EXISTS directors (
+            DirectorID {pk_type},
+            FullName   {name_type} NOT NULL,
+            BirthDate  {date_type}
+        ){table_suffix};
+
+        CREATE TABLE IF NOT EXISTS genres (
+            GenreID   {pk_type},
+            GenreName {genre_type} NOT NULL UNIQUE
+        ){table_suffix};
+
+        CREATE TABLE IF NOT EXISTS users (
+            UserID   {pk_type},
+            Username {username_type} NOT NULL UNIQUE,
+            Password {password_type} NOT NULL,
+            JoinDate {date_type} NOT NULL{users_idx}
+        ){table_suffix};
+
+        CREATE TABLE IF NOT EXISTS movie_cast (
+            CastID  {pk_type},
+            MovieID {fk_int} NOT NULL,
+            ActorID {fk_int} NOT NULL,
+            UNIQUE (MovieID, ActorID),
+            FOREIGN KEY (MovieID) REFERENCES movies(MovieID) ON DELETE CASCADE ON UPDATE CASCADE,
+            FOREIGN KEY (ActorID) REFERENCES actors(ActorID) ON DELETE CASCADE ON UPDATE CASCADE
+        ){table_suffix};
+
+        CREATE TABLE IF NOT EXISTS movie_directors (
+            MovieDirectorID {pk_type},
+            MovieID         {fk_int} NOT NULL,
+            DirectorID      {fk_int} NOT NULL,
+            UNIQUE (MovieID, DirectorID),
+            FOREIGN KEY (MovieID) REFERENCES movies(MovieID) ON DELETE CASCADE ON UPDATE CASCADE,
+            FOREIGN KEY (DirectorID) REFERENCES directors(DirectorID) ON DELETE CASCADE ON UPDATE CASCADE
+        ){table_suffix};
+
+        CREATE TABLE IF NOT EXISTS movie_genres (
+            MovieGenreID {pk_type},
+            MovieID      {fk_int} NOT NULL,
+            GenreID      {fk_int} NOT NULL,
+            UNIQUE (MovieID, GenreID),
+            FOREIGN KEY (MovieID) REFERENCES movies(MovieID) ON DELETE CASCADE ON UPDATE CASCADE,
+            FOREIGN KEY (GenreID) REFERENCES genres(GenreID) ON DELETE CASCADE ON UPDATE CASCADE
+        ){table_suffix};
+
+        CREATE TABLE IF NOT EXISTS watchlist (
+            WatchlistID {pk_type},
+            UserID      {fk_int} NOT NULL,
+            MovieID     {fk_int} NOT NULL,
+            UNIQUE (UserID, MovieID),
+            FOREIGN KEY (UserID) REFERENCES users(UserID) ON DELETE CASCADE ON UPDATE CASCADE,
+            FOREIGN KEY (MovieID) REFERENCES movies(MovieID) ON DELETE CASCADE ON UPDATE CASCADE{watchlist_idx}
+        ){table_suffix};
+
+        CREATE TABLE IF NOT EXISTS reviews (
+            ReviewID   {pk_type},
+            UserID     {fk_int} NOT NULL,
+            MovieID    {fk_int} NOT NULL,
+            Rating     {float_type} NOT NULL CHECK (Rating >= 1.0 AND Rating <= 10.0),
+            ReviewText TEXT,
+            ReviewDate {date_type} NOT NULL,
+            UNIQUE (UserID, MovieID),
+            FOREIGN KEY (UserID) REFERENCES users(UserID) ON DELETE CASCADE ON UPDATE CASCADE,
+            FOREIGN KEY (MovieID) REFERENCES movies(MovieID) ON DELETE CASCADE ON UPDATE CASCADE{reviews_idx}
+        ){table_suffix};
+        {post_indexes}
+    """
+
+
+def init_schema(conn: DatabaseConnection) -> None:
+    """Create the normalized 3NF relational schema for either MySQL or SQLite."""
+    conn.executescript(build_schema_ddl(conn.dialect))
     conn.commit()

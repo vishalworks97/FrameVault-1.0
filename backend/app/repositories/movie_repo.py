@@ -1,16 +1,15 @@
-import sqlite3
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 
 def _escape_like(term: str) -> str:
-    return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return term.replace("!", "!!").replace("%", "!%").replace("_", "!_")
 
 
 class MovieRepository:
-    def __init__(self, conn: sqlite3.Connection):
+    def __init__(self, conn: Any):
         self.conn = conn
 
-    def _enrich_movies(self, rows: List[sqlite3.Row]) -> List[dict]:
+    def _enrich_movies(self, rows: List[Any]) -> List[dict]:
         if not rows:
             return []
         movie_ids = [r["MovieID"] for r in rows]
@@ -98,7 +97,7 @@ class MovieRepository:
             params.append(director_id)
 
         if keyword and keyword.strip():
-            clauses.append("LOWER(m.Title) LIKE ? ESCAPE '\\'")
+            clauses.append("LOWER(m.Title) LIKE ? ESCAPE '!'")
             params.append(f"%{_escape_like(keyword.strip().lower())}%")
 
         if year is not None:

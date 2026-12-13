@@ -295,10 +295,10 @@ def test_spa_and_static_assets_served(client: TestClient):
     assert actor.headers["content-type"].startswith("image/")
 
 
-def test_postgres_adapter_helpers():
-    sql = "SELECT * FROM movies WHERE Title LIKE ? AND Description != 'what?'"
-    translated = _translate_placeholders(sql, "postgres")
-    assert translated == "SELECT * FROM movies WHERE Title LIKE %s AND Description != 'what?'"
+def test_mysql_adapter_helpers():
+    sql = "SELECT * FROM movies WHERE Title LIKE ? AND Description != 'what? 100%'"
+    translated = _translate_placeholders(sql, "mysql")
+    assert translated == "SELECT * FROM movies WHERE Title LIKE %s AND Description != 'what? 100%%'"
 
     row = CaseInsensitiveRow(["movieid", "title"], (42, "Inception"))
     assert row[0] == 42

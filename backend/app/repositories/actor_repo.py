@@ -1,13 +1,12 @@
-import sqlite3
-from typing import List, Optional
+from typing import Any, List, Optional
 
 
 def _escape_like(term: str) -> str:
-    return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return term.replace("!", "!!").replace("%", "!%").replace("_", "!_")
 
 
 class ActorRepository:
-    def __init__(self, conn: sqlite3.Connection):
+    def __init__(self, conn: Any):
         self.conn = conn
 
     def find_all(self, keyword: Optional[str] = None) -> List[dict]:
@@ -17,7 +16,7 @@ class ActorRepository:
                 SELECT a.ActorID, a.FullName, a.BirthDate, a.PhotoURL, COUNT(mc.MovieID) AS movie_count
                 FROM actors a
                 LEFT JOIN movie_cast mc ON a.ActorID = mc.ActorID
-                WHERE LOWER(a.FullName) LIKE ? ESCAPE '\\'
+                WHERE LOWER(a.FullName) LIKE ? ESCAPE '!'
                 GROUP BY a.ActorID, a.FullName, a.BirthDate, a.PhotoURL
                 ORDER BY a.FullName ASC
                 """,

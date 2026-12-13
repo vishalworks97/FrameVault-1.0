@@ -1,5 +1,4 @@
-import sqlite3
-from typing import List
+from typing import Any, List
 
 from app.core.exceptions import ConflictError, ForbiddenError, NotFoundError, ValidationError
 from app.repositories.movie_repo import MovieRepository
@@ -8,7 +7,7 @@ from app.repositories.user_repo import UserRepository
 
 
 class ReviewService:
-    def __init__(self, conn: sqlite3.Connection):
+    def __init__(self, conn: Any):
         self.review_repo = ReviewRepository(conn)
         self.movie_repo = MovieRepository(conn)
         self.user_repo = UserRepository(conn)
