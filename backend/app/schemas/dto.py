@@ -1,6 +1,7 @@
 from datetime import date
+import math
 from typing import List, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class AuthRequest(BaseModel):
@@ -67,16 +68,49 @@ class ReviewDTO(BaseModel):
     reviewDate: date
 
 
+def _validate_finite_rating(val: float) -> float:
+    if not math.isfinite(val):
+        raise ValueError("Rating must be a finite number")
+    return round(val, 1)
+
+
+def _validate_non_blank_comment(val: str) -> str:
+    stripped = val.strip()
+    if not stripped:
+        raise ValueError("Review comment cannot be empty or whitespace")
+    return stripped
+
+
 class ReviewCreateRequest(BaseModel):
-    userId: int
-    movieId: int
+    userId: Optional[int] = Field(default=None, gt=0)
+    movieId: int = Field(..., gt=0)
     rating: float = Field(..., ge=1.0, le=10.0)
     comment: str = Field(..., min_length=1, max_length=2000)
+
+    @field_validator("rating")
+    @classmethod
+    def check_rating(cls, v: float) -> float:
+        return _validate_finite_rating(v)
+
+    @field_validator("comment")
+    @classmethod
+    def check_comment(cls, v: str) -> str:
+        return _validate_non_blank_comment(v)
 
 
 class ReviewUpdateRequest(BaseModel):
     rating: float = Field(..., ge=1.0, le=10.0)
     comment: str = Field(..., min_length=1, max_length=2000)
+
+    @field_validator("rating")
+    @classmethod
+    def check_rating(cls, v: float) -> float:
+        return _validate_finite_rating(v)
+
+    @field_validator("comment")
+    @classmethod
+    def check_comment(cls, v: str) -> str:
+        return _validate_non_blank_comment(v)
 
 
 class MovieDetailsDTO(BaseModel):
@@ -101,6 +135,6 @@ class WatchlistItemDTO(BaseModel):
 
 
 class WatchlistRequest(BaseModel):
-    userId: int
-    movieId: int
+    userId: Optional[int] = Field(default=None, gt=0)
+    movieId: int = Field(..., gt=0)
     action: str = Field(default="add", pattern="^(add|remove)$")

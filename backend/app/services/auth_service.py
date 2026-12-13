@@ -1,8 +1,11 @@
+import re
 import sqlite3
 
 from app.core.exceptions import ConflictError, UnauthorizedError, ValidationError
 from app.core.security import create_access_token, hash_password, verify_password
 from app.repositories.user_repo import UserRepository
+
+USERNAME_PATTERN = re.compile(r"^[a-zA-Z0-9_.-]{3,32}$")
 
 
 class AuthService:
@@ -13,10 +16,12 @@ class AuthService:
         clean_name = (username or "").strip()
         if not clean_name:
             raise ValidationError("Username cannot be empty")
-        if len(clean_name) < 3:
-            raise ValidationError("Username must be at least 3 characters")
-        if not password or len(password) < 4:
-            raise ValidationError("Password must be at least 4 characters")
+        if not USERNAME_PATTERN.match(clean_name):
+            raise ValidationError(
+                "Username must be 3-32 characters and contain only letters, digits, '_', '.', or '-'"
+            )
+        if not password or not password.strip() or len(password) < 6:
+            raise ValidationError("Password must be at least 6 non-whitespace characters")
 
         if self.user_repo.find_by_username(clean_name):
             raise ConflictError("Username already exists")
@@ -33,9 +38,7 @@ class AuthService:
             raise ValidationError("Password cannot be empty")
 
         user = self.user_repo.find_by_username(clean_name)
-        if not user:
-            raise UnauthorizedError("Invalid username or password")
-        if not verify_password(password, user["password"]):
+        if not user or not verify_password(password, user["password"]):
             raise UnauthorizedError("Invalid username or password")
 
         token = create_access_token(user["userId"], user["username"])

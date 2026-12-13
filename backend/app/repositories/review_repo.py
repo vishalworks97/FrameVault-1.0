@@ -2,6 +2,8 @@ from datetime import date
 import sqlite3
 from typing import List, Optional
 
+from app.core.exceptions import ConflictError
+
 
 class ReviewRepository:
     def __init__(self, conn: sqlite3.Connection):
@@ -62,13 +64,16 @@ class ReviewRepository:
 
     def add_review(self, user_id: int, movie_id: int, rating: float, comment: str) -> dict:
         today_str = date.today().isoformat()
-        cur = self.conn.execute(
-            """
-            INSERT INTO reviews (UserID, MovieID, Rating, ReviewText, ReviewDate)
-            VALUES (?, ?, ?, ?, ?)
-            """,
-            (user_id, movie_id, round(float(rating), 1), comment.strip(), today_str),
-        )
+        try:
+            cur = self.conn.execute(
+                """
+                INSERT INTO reviews (UserID, MovieID, Rating, ReviewText, ReviewDate)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                (user_id, movie_id, round(float(rating), 1), comment.strip(), today_str),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise ConflictError("You have already reviewed this movie") from exc
         return self.find_by_id(cur.lastrowid)
 
     def update_review(self, review_id: int, rating: float, comment: str) -> Optional[dict]:
@@ -86,10 +91,3 @@ class ReviewRepository:
     def delete_review(self, review_id: int) -> bool:
         cur = self.conn.execute("DELETE FROM reviews WHERE ReviewID = ?", (review_id,))
         return cur.rowcount > 0
-
-    def get_average_rating(self, movie_id: int) -> float:
-        row = self.conn.execute(
-            "SELECT COALESCE(AVG(Rating), 0.0) AS avg_rating FROM reviews WHERE MovieID = ?",
-            (movie_id,),
-        ).fetchone()
-        return round(float(row["avg_rating"]), 1) if row else 0.0

@@ -2,6 +2,10 @@ import sqlite3
 from typing import Dict, List, Optional
 
 
+def _escape_like(term: str) -> str:
+    return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 class MovieRepository:
     def __init__(self, conn: sqlite3.Connection):
         self.conn = conn
@@ -62,12 +66,6 @@ class MovieRepository:
             )
         return results
 
-    def find_all(self) -> List[dict]:
-        rows = self.conn.execute(
-            "SELECT MovieID, Title, ReleaseYear, Runtime, Description, PosterURL, ContentRating FROM movies ORDER BY Title ASC"
-        ).fetchall()
-        return self._enrich_movies(rows)
-
     def find_by_id(self, movie_id: int) -> Optional[dict]:
         row = self.conn.execute(
             "SELECT MovieID, Title, ReleaseYear, Runtime, Description, PosterURL, ContentRating FROM movies WHERE MovieID = ?",
@@ -100,8 +98,8 @@ class MovieRepository:
             params.append(director_id)
 
         if keyword and keyword.strip():
-            clauses.append("LOWER(m.Title) LIKE ?")
-            params.append(f"%{keyword.strip().lower()}%")
+            clauses.append("LOWER(m.Title) LIKE ? ESCAPE '\\'")
+            params.append(f"%{_escape_like(keyword.strip().lower())}%")
 
         if year is not None:
             clauses.append("m.ReleaseYear = ?")

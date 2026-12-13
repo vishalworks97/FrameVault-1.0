@@ -1,9 +1,9 @@
-from typing import List, Optional
-from fastapi import APIRouter, Depends, Query
+from typing import List
+from fastapi import APIRouter, Depends, Path, Query
 
 from app.core.exceptions import ForbiddenError
 from app.db.database import get_db
-from app.routers.deps import get_optional_token_user, require_token_user
+from app.routers.deps import require_token_user
 from app.schemas.dto import ReviewCreateRequest, ReviewDTO, ReviewUpdateRequest
 from app.services.review_service import ReviewService
 
@@ -19,13 +19,13 @@ def get_reviews(movieId: int = Query(..., gt=0)):
 @router.post("", response_model=ReviewDTO, status_code=201)
 def create_review(
     payload: ReviewCreateRequest,
-    token_user: Optional[dict] = Depends(get_optional_token_user),
+    current_user: dict = Depends(require_token_user),
 ):
-    if token_user and token_user["userId"] != payload.userId:
+    if payload.userId is not None and payload.userId != current_user["userId"]:
         raise ForbiddenError("Cannot submit review on behalf of another user")
     with get_db() as conn:
         return ReviewService(conn).add_review(
-            user_id=payload.userId,
+            user_id=current_user["userId"],
             movie_id=payload.movieId,
             rating=payload.rating,
             comment=payload.comment,
@@ -34,8 +34,8 @@ def create_review(
 
 @router.put("/{review_id}", response_model=ReviewDTO)
 def update_review(
-    review_id: int,
     payload: ReviewUpdateRequest,
+    review_id: int = Path(..., gt=0),
     current_user: dict = Depends(require_token_user),
 ):
     with get_db() as conn:
@@ -49,7 +49,7 @@ def update_review(
 
 @router.delete("/{review_id}")
 def delete_review(
-    review_id: int,
+    review_id: int = Path(..., gt=0),
     current_user: dict = Depends(require_token_user),
 ):
     with get_db() as conn:

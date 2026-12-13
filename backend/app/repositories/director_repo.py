@@ -2,6 +2,10 @@ import sqlite3
 from typing import List, Optional
 
 
+def _escape_like(term: str) -> str:
+    return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 class DirectorRepository:
     def __init__(self, conn: sqlite3.Connection):
         self.conn = conn
@@ -13,11 +17,11 @@ class DirectorRepository:
                 SELECT d.DirectorID, d.FullName, d.BirthDate, COUNT(md.MovieID) AS movie_count
                 FROM directors d
                 LEFT JOIN movie_directors md ON d.DirectorID = md.DirectorID
-                WHERE LOWER(d.FullName) LIKE ?
+                WHERE LOWER(d.FullName) LIKE ? ESCAPE '\\'
                 GROUP BY d.DirectorID
                 ORDER BY d.FullName ASC
                 """,
-                (f"%{keyword.strip().lower()}%",),
+                (f"%{_escape_like(keyword.strip().lower())}%",),
             ).fetchall()
         else:
             rows = self.conn.execute(
