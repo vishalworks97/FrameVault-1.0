@@ -12,7 +12,13 @@ def get_optional_token_user(authorization: Optional[str] = Header(default=None))
     payload = decode_access_token(token)
     if not payload or "sub" not in payload:
         return None
-    return {"userId": int(payload["sub"]), "username": payload.get("username", "")}
+    try:
+        user_id = int(payload["sub"])
+    except (TypeError, ValueError):
+        return None
+    if user_id <= 0:
+        return None
+    return {"userId": user_id, "username": str(payload.get("username", ""))}
 
 
 def require_token_user(authorization: Optional[str] = Header(default=None)) -> dict:

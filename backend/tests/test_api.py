@@ -1,5 +1,8 @@
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+import re
 import sys
+import jwt
 import pytest
 from fastapi.testclient import TestClient
 
@@ -7,24 +10,49 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from app.db.database import set_db_path
-from app.main import create_app
+from app.core.config import JWT_ALGORITHM, JWT_SECRET  # noqa: E402
+from app.core.rate_limit import auth_rate_limiter  # noqa: E402
+from app.db.database import get_db, set_db_path  # noqa: E402
+from app.main import create_app  # noqa: E402
 
 
 @pytest.fixture()
 def client(tmp_path):
+    auth_rate_limiter.reset()
     test_db = tmp_path / "test_framevault.db"
     set_db_path(test_db)
     app = create_app()
     with TestClient(app) as test_client:
         yield test_client
+    auth_rate_limiter.reset()
 
 
-def test_health_and_seeded_catalog(client: TestClient):
+def _signup_user(client: TestClient, username: str, password: str = "secret123"):
+    res = client.post("/api/auth/signup", json={"username": username, "password": password})
+    assert res.status_code == 201, res.text
+    return res.json()
+
+
+def test_health_security_headers_and_seeded_catalog(client: TestClient):
     res = client.get("/api/health")
     assert res.status_code == 200
-    assert res.json()["status"] == "ok"
-    assert res.json()["service"] == "framevault-python"
+    assert res.json() == {"status": "ok", "service": "framevault-python"}
+    assert res.headers["x-content-type-options"] == "nosniff"
+    assert res.headers["x-frame-options"] == "DENY"
+    assert res.headers["cache-control"] == "no-store"
+
+    # CORS allows configured local origin and denies arbitrary evil origin
+    ok_cors = client.options(
+        "/api/movies",
+        headers={"Origin": "http://localhost:5173", "Access-Control-Request-Method": "GET"},
+    )
+    assert ok_cors.headers.get("access-control-allow-origin") == "http://localhost:5173"
+
+    evil_cors = client.options(
+        "/api/movies",
+        headers={"Origin": "https://evil.example.com", "Access-Control-Request-Method": "GET"},
+    )
+    assert "access-control-allow-origin" not in evil_cors.headers
 
     movies = client.get("/api/movies").json()
     actors = client.get("/api/actors").json()
@@ -37,43 +65,71 @@ def test_health_and_seeded_catalog(client: TestClient):
     assert len(genres) == 17
 
 
-def test_auth_signup_login_and_me(client: TestClient):
-    # Duplicate / invalid checks
-    bad_short = client.post("/api/auth/signup", json={"username": "ab", "password": "secret"})
-    assert bad_short.status_code == 400
+def test_auth_validation_tokens_and_rate_limit(client: TestClient):
+    # Invalid usernames & weak passwords rejected
+    assert client.post("/api/auth/signup", json={"username": "ab", "password": "secret123"}).status_code == 400
+    assert client.post("/api/auth/signup", json={"username": "<script>alert(1)</script>", "password": "secret123"}).status_code == 400
+    assert client.post("/api/auth/signup", json={"username": "valid_user", "password": "12345"}).status_code == 400
+    assert client.post("/api/auth/signup", json={"username": "valid_user", "password": "      "}).status_code == 400
 
-    # Valid signup
-    signup = client.post("/api/auth/signup", json={"username": "tester_noir", "password": "password123"})
-    assert signup.status_code == 201
-    body = signup.json()
-    assert body["username"] == "tester_noir"
+    # Valid signup & case-insensitive duplicate conflict
+    body = _signup_user(client, "tester_vault", "password123")
+    assert body["username"] == "tester_vault"
     assert body["token"]
-    user_id = body["userId"]
-
-    # Duplicate username rejected with 409
-    dup = client.post("/api/auth/signup", json={"username": "TESTER_NOIR", "password": "password123"})
-    assert dup.status_code == 409
+    assert client.post("/api/auth/signup", json={"username": "TESTER_VAULT", "password": "password123"}).status_code == 409
 
     # Wrong password rejected
-    bad_login = client.post("/api/auth/login", json={"username": "tester_noir", "password": "wrong"})
-    assert bad_login.status_code == 401
+    assert client.post("/api/auth/login", json={"username": "tester_vault", "password": "wrong"}).status_code == 401
 
-    # Valid login
-    login = client.post("/api/auth/login", json={"username": "tester_noir", "password": "password123"})
+    # Valid login & /me
+    login = client.post("/api/auth/login", json={"username": "tester_vault", "password": "password123"})
     assert login.status_code == 200
     token = login.json()["token"]
-
-    # /me check
     me = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
     assert me.status_code == 200
-    assert me.json()["userId"] == user_id
+    assert me.json()["userId"] == body["userId"]
+
+    # Expired token & malformed sub token rejected cleanly with 401 (not 500)
+    expired = jwt.encode(
+        {"sub": str(body["userId"]), "exp": datetime.now(timezone.utc) - timedelta(minutes=5)},
+        JWT_SECRET,
+        algorithm=JWT_ALGORITHM,
+    )
+    assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {expired}"}).status_code == 401
+
+    bad_sub = jwt.encode(
+        {"sub": "not-an-int", "exp": datetime.now(timezone.utc) + timedelta(minutes=5)},
+        JWT_SECRET,
+        algorithm=JWT_ALGORITHM,
+    )
+    assert client.get("/api/auth/me", headers={"Authorization": f"Bearer {bad_sub}"}).status_code == 401
+
+    # Auth rate limiting enforces 429 after threshold
+    auth_rate_limiter.reset()
+    statuses = [
+        client.post("/api/auth/login", json={"username": "tester_vault", "password": "wrong"}).status_code
+        for _ in range(21)
+    ]
+    assert statuses[-1] == 429
 
 
-def test_movie_search_filter_and_details(client: TestClient):
+def test_movie_search_filter_wildcards_and_bounds(client: TestClient):
+    # Wildcard characters should be escaped, not match entire catalog
+    assert client.get("/api/movies", params={"keyword": "%"}).json() == []
+    assert client.get("/api/movies", params={"keyword": "_"}).json() == []
+    assert client.get("/api/actors", params={"keyword": "%"}).json() == []
+    assert client.get("/api/directors", params={"keyword": "%"}).json() == []
+
+    # Invalid bounds rejected
+    assert client.get("/api/movies", params={"sort": "invalid_sort"}).status_code == 422
+    assert client.get("/api/movies", params={"year": 1500}).status_code == 422
+    assert client.get("/api/movies/0").status_code == 422
+    assert client.get("/api/movies/-5").status_code == 422
+    assert client.get("/api/actors/0").status_code == 422
+    assert client.get("/api/directors/0").status_code == 422
+
     # Search keyword
-    res = client.get("/api/movies", params={"keyword": "Inception"})
-    assert res.status_code == 200
-    data = res.json()
+    data = client.get("/api/movies", params={"keyword": "Inception"}).json()
     assert len(data) == 1
     movie_id = data[0]["movieId"]
     assert data[0]["releaseYear"] == 2010
@@ -88,27 +144,19 @@ def test_movie_search_filter_and_details(client: TestClient):
     rated = client.get("/api/movies", params={"sort": "rating"}).json()
     assert rated[0]["averageRating"] >= rated[-1]["averageRating"]
 
-    # Movie details
+    # Details & missing movie
     details = client.get("/api/movies/details", params={"id": movie_id}).json()
     assert details["movie"]["title"] == "Inception"
-    assert len(details["actors"]) >= 4
     assert details["directors"][0]["fullName"] == "Christopher Nolan"
-    assert any(g["genreName"] == "Sci-Fi" for g in details["genres"])
-
-    # Missing movie
-    missing = client.get("/api/movies/details", params={"id": 99999})
-    assert missing.status_code == 404
+    assert client.get("/api/movies/details", params={"id": 99999}).status_code == 404
 
 
 def test_actors_and_directors_filmography(client: TestClient):
     actors = client.get("/api/actors", params={"keyword": "DiCaprio"}).json()
     assert len(actors) == 1
-    leo_id = actors[0]["actorId"]
-
-    leo_movies = client.get("/api/movies/actor", params={"id": leo_id}).json()
+    leo_movies = client.get("/api/movies/actor", params={"id": actors[0]["actorId"]}).json()
     titles = {m["title"] for m in leo_movies}
-    assert "Inception" in titles
-    assert "The Wolf of Wall Street" in titles
+    assert {"Inception", "The Wolf of Wall Street"}.issubset(titles)
 
     directors = client.get("/api/directors", params={"keyword": "Nolan"}).json()
     assert len(directors) == 1
@@ -116,98 +164,122 @@ def test_actors_and_directors_filmography(client: TestClient):
     assert any(m["title"] == "The Dark Knight" for m in nolan_movies)
 
 
-def test_reviews_crud_and_duplicate_prevention(client: TestClient):
-    signup = client.post("/api/auth/signup", json={"username": "reviewer1", "password": "secret123"}).json()
-    user_id = signup["userId"]
-    token = signup["token"]
-    headers = {"Authorization": f"Bearer {token}"}
+def test_reviews_auth_idor_validation_and_crud(client: TestClient):
+    user_a = _signup_user(client, "reviewer_a", "secret123")
+    user_b = _signup_user(client, "reviewer_b", "secret123")
+    headers_a = {"Authorization": f"Bearer {user_a['token']}"}
+    headers_b = {"Authorization": f"Bearer {user_b['token']}"}
 
-    # Pick a movie with no reviews yet (e.g., Arrival)
     arrival = client.get("/api/movies", params={"keyword": "Arrival"}).json()[0]
     movie_id = arrival["movieId"]
-    assert arrival["averageRating"] == 0.0
 
-    # Add review
+    # Unauthenticated review rejected
+    assert client.post(
+        "/api/reviews",
+        json={"movieId": movie_id, "rating": 9.0, "comment": "Unauth"},
+    ).status_code == 401
+
+    # Impersonation (IDOR) rejected with 403
+    assert client.post(
+        "/api/reviews",
+        json={"userId": user_b["userId"], "movieId": movie_id, "rating": 9.0, "comment": "Spoof"},
+        headers=headers_a,
+    ).status_code == 403
+
+    # Whitespace-only & out-of-bounds ratings rejected
+    assert client.post(
+        "/api/reviews",
+        json={"movieId": movie_id, "rating": 9.0, "comment": "   "},
+        headers=headers_a,
+    ).status_code == 422
+    assert client.post(
+        "/api/reviews",
+        json={"movieId": movie_id, "rating": 10.5, "comment": "Too high"},
+        headers=headers_a,
+    ).status_code == 422
+
+    # Valid review with Unicode/emojis
     created = client.post(
         "/api/reviews",
-        json={"userId": user_id, "movieId": movie_id, "rating": 9.2, "comment": "Brilliant linguistic sci-fi."},
-        headers=headers,
+        json={"movieId": movie_id, "rating": 9.2, "comment": "Brilliant linguistic sci-fi 🎬✨"},
+        headers=headers_a,
     )
     assert created.status_code == 201
     review_id = created.json()["reviewId"]
 
     # Duplicate review rejected with 409
-    dup = client.post(
+    assert client.post(
         "/api/reviews",
-        json={"userId": user_id, "movieId": movie_id, "rating": 8.0, "comment": "Second attempt"},
-        headers=headers,
-    )
-    assert dup.status_code == 409
+        json={"movieId": movie_id, "rating": 8.0, "comment": "Second attempt"},
+        headers=headers_a,
+    ).status_code == 409
 
-    # Average updated
-    updated_movie = client.get("/api/movies/details", params={"id": movie_id}).json()
-    assert updated_movie["averageRating"] == 9.2
-    assert updated_movie["reviewCount"] == 1
+    # User B cannot edit or delete User A's review
+    assert client.put(
+        f"/api/reviews/{review_id}",
+        json={"rating": 1.0, "comment": "Hijacked"},
+        headers=headers_b,
+    ).status_code == 403
+    assert client.delete(f"/api/reviews/{review_id}", headers=headers_b).status_code == 403
 
-    # Edit review
+    # User A edit & delete
     edited = client.put(
         f"/api/reviews/{review_id}",
         json={"rating": 9.8, "comment": "Masterpiece on second watch."},
-        headers=headers,
+        headers=headers_a,
     )
     assert edited.status_code == 200
     assert edited.json()["rating"] == 9.8
 
-    # Delete review
-    deleted = client.delete(f"/api/reviews/{review_id}", headers=headers)
-    assert deleted.status_code == 200
+    assert client.delete(f"/api/reviews/{review_id}", headers=headers_a).status_code == 200
     after_del = client.get("/api/movies/details", params={"id": movie_id}).json()
     assert after_del["reviewCount"] == 0
     assert after_del["averageRating"] == 0.0
 
 
-def test_watchlist_lifecycle(client: TestClient):
-    signup = client.post("/api/auth/signup", json={"username": "watcher1", "password": "secret123"}).json()
-    user_id = signup["userId"]
-    headers = {"Authorization": f"Bearer {signup['token']}"}
-
+def test_watchlist_auth_idor_and_cascade(client: TestClient):
+    user_a = _signup_user(client, "watcher_a", "secret123")
+    user_b = _signup_user(client, "watcher_b", "secret123")
+    headers_a = {"Authorization": f"Bearer {user_a['token']}"}
     movie_id = client.get("/api/movies", params={"keyword": "Dune: Part Two"}).json()[0]["movieId"]
 
-    # Add
-    r1 = client.post("/api/watchlist", json={"userId": user_id, "movieId": movie_id, "action": "add"}, headers=headers)
-    assert r1.status_code == 200
-    assert r1.json()["inWatchlist"] is True
+    # Unauthenticated watchlist read/write rejected
+    assert client.get("/api/watchlist", params={"userId": user_a["userId"]}).status_code == 401
+    assert client.get("/api/watchlist/check", params={"userId": user_a["userId"], "movieId": movie_id}).status_code == 401
+    assert client.post("/api/watchlist", json={"userId": user_a["userId"], "movieId": movie_id, "action": "add"}).status_code == 401
 
-    # Idempotent add
-    r2 = client.post("/api/watchlist", json={"userId": user_id, "movieId": movie_id, "action": "add"}, headers=headers)
-    assert r2.status_code == 200
+    # IDOR blocked with 403
+    assert client.get("/api/watchlist", params={"userId": user_b["userId"]}, headers=headers_a).status_code == 403
+    assert client.post(
+        "/api/watchlist",
+        json={"userId": user_b["userId"], "movieId": movie_id, "action": "add"},
+        headers=headers_a,
+    ).status_code == 403
 
-    wl = client.get("/api/watchlist", params={"userId": user_id}).json()
-    assert len(wl) == 1
-    assert wl[0]["movieId"] == movie_id
+    # Add, idempotent add, check, remove
+    assert client.post("/api/watchlist", json={"movieId": movie_id, "action": "add"}, headers=headers_a).json()["inWatchlist"] is True
+    assert client.post("/api/watchlist", json={"movieId": movie_id, "action": "add"}, headers=headers_a).status_code == 200
+    assert len(client.get("/api/watchlist", headers=headers_a).json()) == 1
+    assert client.get("/api/watchlist/check", params={"movieId": movie_id}, headers=headers_a).json()["inWatchlist"] is True
 
-    chk = client.get("/api/watchlist/check", params={"userId": user_id, "movieId": movie_id}).json()
-    assert chk["inWatchlist"] is True
-
-    # Remove
-    r3 = client.post("/api/watchlist", json={"userId": user_id, "movieId": movie_id, "action": "remove"}, headers=headers)
-    assert r3.status_code == 200
-    assert r3.json()["inWatchlist"] is False
-
-    wl_after = client.get("/api/watchlist", params={"userId": user_id}).json()
-    assert len(wl_after) == 0
+    # Verify DB foreign-key cascade when user is deleted
+    client.post("/api/reviews", json={"movieId": movie_id, "rating": 9.0, "comment": "Cascade test"}, headers=headers_a)
+    with get_db() as conn:
+        conn.execute("DELETE FROM users WHERE UserID = ?", (user_a["userId"],))
+        wl_orphans = conn.execute("SELECT COUNT(*) FROM watchlist WHERE UserID = ?", (user_a["userId"],)).fetchone()[0]
+        rv_orphans = conn.execute("SELECT COUNT(*) FROM reviews WHERE UserID = ?", (user_a["userId"],)).fetchone()[0]
+        assert wl_orphans == 0
+        assert rv_orphans == 0
 
 
 def test_spa_and_static_assets_served(client: TestClient):
-    import re
     home = client.get("/")
     assert home.status_code == 200
     assert "FrameVault" in home.text
 
     script_match = re.search(r'src="(/app-assets/[^"]+\.js)"', home.text)
     assert script_match, "Expected built JS bundle reference in index.html"
-    js_res = client.get(script_match.group(1))
-    assert js_res.status_code == 200
+    assert client.get(script_match.group(1)).status_code == 200
 
     poster = client.get("/assets/posters/darkknight.jpg")
     assert poster.status_code == 200

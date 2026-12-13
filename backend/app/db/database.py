@@ -151,6 +151,7 @@ def init_schema(conn: sqlite3.Connection) -> None:
         CREATE INDEX IF NOT EXISTS idx_actors_name ON actors(FullName);
         CREATE INDEX IF NOT EXISTS idx_reviews_movie ON reviews(MovieID);
         CREATE INDEX IF NOT EXISTS idx_watchlist_user ON watchlist(UserID);
+        CREATE UNIQUE INDEX IF NOT EXISTS uq_users_username_nocase ON users(LOWER(Username));
         """
     )
     conn.commit()
