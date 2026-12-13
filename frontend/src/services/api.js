@@ -23,6 +23,13 @@ export async function apiFetch(endpoint, options = {}) {
   });
 
   if (!response.ok) {
+    if (
+      response.status === 401 &&
+      !endpoint.startsWith("/auth/login") &&
+      !endpoint.startsWith("/auth/signup")
+    ) {
+      window.dispatchEvent(new CustomEvent("framevault:unauthorized"));
+    }
     const errBody = await response.json().catch(() => ({}));
     const detailMsg = Array.isArray(errBody.detail)
       ? errBody.detail.map((d) => d.msg).join(", ")
@@ -65,6 +72,7 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ username, password }),
     }),
+  me: () => apiFetch("/auth/me"),
 
   getWatchlist: (userId) => apiFetch(`/watchlist?userId=${userId}`),
   modifyWatchlist: (userId, movieId, action) =>

@@ -11,6 +11,13 @@ export default function FilmographyModal({ person, role, onClose }) {
 
   useEffect(() => {
     if (!person) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const handleKeyDown = (e) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+
     let active = true;
     setLoading(true);
     setError("");
@@ -32,8 +39,10 @@ export default function FilmographyModal({ person, role, onClose }) {
 
     return () => {
       active = false;
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [person, role]);
+  }, [person, role, onClose]);
 
   if (!person) return null;
 

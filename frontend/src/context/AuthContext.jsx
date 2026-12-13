@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { api } from "../services/api";
 
 const AuthContext = createContext(null);
@@ -7,17 +7,44 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => {
     try {
       const raw = localStorage.getItem("framevault_auth");
-      return raw ? JSON.parse(raw) : null;
+      const parsed = raw ? JSON.parse(raw) : null;
+      return parsed?.token && parsed?.userId ? parsed : null;
     } catch {
       return null;
     }
   });
   const [watchlist, setWatchlist] = useState([]);
   const [watchlistIds, setWatchlistIds] = useState(new Set());
+  const [pendingWatchlistIds, setPendingWatchlistIds] = useState(new Set());
+  const pendingRef = useRef(new Set());
+
+  const logout = useCallback(() => {
+    localStorage.removeItem("framevault_auth");
+    setUser(null);
+    setWatchlist([]);
+    setWatchlistIds(new Set());
+  }, []);
+
+  useEffect(() => {
+    const onUnauthorized = () => logout();
+    window.addEventListener("framevault:unauthorized", onUnauthorized);
+    return () => window.removeEventListener("framevault:unauthorized", onUnauthorized);
+  }, [logout]);
+
+  useEffect(() => {
+    if (!user?.token) return;
+    let active = true;
+    api.me().catch(() => {
+      if (active) logout();
+    });
+    return () => {
+      active = false;
+    };
+  }, [user?.token, logout]);
 
   const refreshWatchlist = useCallback(async (activeUser) => {
     const target = activeUser ?? user;
-    if (!target?.userId) {
+    if (!target?.userId || !target?.token) {
       setWatchlist([]);
       setWatchlistIds(new Set());
       return;
@@ -41,20 +68,20 @@ export function AuthProvider({ children }) {
     setUser(userObj);
   };
 
-  const logout = () => {
-    localStorage.removeItem("framevault_auth");
-    setUser(null);
-    setWatchlist([]);
-    setWatchlistIds(new Set());
-  };
-
   const toggleWatchlist = async (movieId) => {
-    if (!user?.userId) return false;
-    const isSaved = watchlistIds.has(movieId);
-    const action = isSaved ? "remove" : "add";
-    await api.modifyWatchlist(user.userId, movieId, action);
-    await refreshWatchlist(user);
-    return !isSaved;
+    if (!user?.userId || pendingRef.current.has(movieId)) return false;
+    pendingRef.current.add(movieId);
+    setPendingWatchlistIds(new Set(pendingRef.current));
+    try {
+      const isSaved = watchlistIds.has(movieId);
+      const action = isSaved ? "remove" : "add";
+      await api.modifyWatchlist(user.userId, movieId, action);
+      await refreshWatchlist(user);
+      return !isSaved;
+    } finally {
+      pendingRef.current.delete(movieId);
+      setPendingWatchlistIds(new Set(pendingRef.current));
+    }
   };
 
   return (
@@ -63,6 +90,7 @@ export function AuthProvider({ children }) {
         user,
         watchlist,
         watchlistIds,
+        pendingWatchlistIds,
         setSession,
         logout,
         toggleWatchlist,

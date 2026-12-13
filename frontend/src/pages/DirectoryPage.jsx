@@ -6,22 +6,33 @@ import { api } from "../services/api";
 export default function DirectoryPage() {
   const [tab, setTab] = useState("actors");
   const [keyword, setKeyword] = useState("");
+  const [debouncedKeyword, setDebouncedKeyword] = useState("");
   const [actors, setActors] = useState([]);
   const [directors, setDirectors] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
   const [selected, setSelected] = useState(null);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedKeyword(keyword), 200);
+    return () => clearTimeout(timer);
+  }, [keyword]);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
+    setError("");
     const loader =
-      tab === "actors" ? api.getActors(keyword) : api.getDirectors(keyword);
+      tab === "actors" ? api.getActors(debouncedKeyword) : api.getDirectors(debouncedKeyword);
 
     loader
       .then((data) => {
         if (!active) return;
         if (tab === "actors") setActors(data);
         else setDirectors(data);
+      })
+      .catch((err) => {
+        if (active) setError(err.message);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -30,7 +41,7 @@ export default function DirectoryPage() {
     return () => {
       active = false;
     };
-  }, [tab, keyword]);
+  }, [tab, debouncedKeyword]);
 
   const items = tab === "actors" ? actors : directors;
 
@@ -85,7 +96,11 @@ export default function DirectoryPage() {
         />
       </div>
 
-      {loading ? (
+      {error ? (
+        <div className="rounded-2xl border border-vermilion-500/40 bg-vermilion-500/10 p-8 text-center text-vermilion-500">
+          {error}
+        </div>
+      ) : loading ? (
         <p className="py-16 text-center text-ink-500 dark:text-zinc-400">Loading directory...</p>
       ) : items.length === 0 ? (
         <div className="rounded-2xl border border-ink-950/10 dark:border-white/10 bg-white dark:bg-ink-900 p-14 text-center text-ink-500 dark:text-zinc-400">

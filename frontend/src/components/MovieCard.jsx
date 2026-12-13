@@ -4,8 +4,9 @@ import { useAuth } from "../context/AuthContext";
 
 export default function MovieCard({ movie }) {
   const navigate = useNavigate();
-  const { user, watchlistIds, toggleWatchlist } = useAuth();
+  const { user, watchlistIds, pendingWatchlistIds, toggleWatchlist } = useAuth();
   const inWatchlist = watchlistIds.has(movie.movieId);
+  const isPending = pendingWatchlistIds.has(movie.movieId);
 
   const handleWatchlistClick = async (e) => {
     e.stopPropagation();
@@ -13,7 +14,11 @@ export default function MovieCard({ movie }) {
       navigate("/login");
       return;
     }
-    await toggleWatchlist(movie.movieId);
+    try {
+      await toggleWatchlist(movie.movieId);
+    } catch {
+      // Unauthorized errors trigger automatic logout via AuthContext
+    }
   };
 
   return (
@@ -41,9 +46,11 @@ export default function MovieCard({ movie }) {
         {/* Top-right Save Button */}
         <button
           type="button"
+          disabled={isPending}
           onClick={handleWatchlistClick}
+          aria-label={inWatchlist ? `Remove ${movie.title} from Vault` : `Save ${movie.title} to Vault`}
           title={inWatchlist ? "Remove from Vault" : "Save to Vault"}
-          className={`absolute right-2.5 top-2.5 flex h-8 w-8 items-center justify-center rounded-lg border backdrop-blur-md transition ${
+          className={`absolute right-2.5 top-2.5 flex h-8 w-8 items-center justify-center rounded-lg border backdrop-blur-md transition disabled:opacity-60 ${
             inWatchlist
               ? "border-vermilion-500 bg-vermilion-500 text-white"
               : "border-white/25 bg-ink-950/75 text-white hover:border-vermilion-400 hover:bg-vermilion-500"
