@@ -39,50 +39,57 @@ export default function FilmographyModal({ person, role, onClose }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4"
+      className="fixed inset-0 z-50 flex justify-end bg-ink-950/65 backdrop-blur-sm"
       onClick={onClose}
     >
-      <div
-        className="relative w-full max-w-4xl max-h-[85vh] overflow-hidden rounded-2xl border border-white/15 bg-noir-900 shadow-cinema flex flex-col"
+      <aside
+        className="relative h-full w-full max-w-xl bg-paper-50 dark:bg-ink-900 border-l border-ink-950/10 dark:border-white/10 shadow-2xl flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-white/10 px-6 py-4 bg-noir-850">
-          <div className="flex items-center gap-3">
+        <div className="flex items-center justify-between border-b border-ink-950/10 dark:border-white/10 px-6 py-5 bg-white dark:bg-ink-950">
+          <div className="flex items-center gap-3.5">
             {person.photoUrl ? (
               <img
                 src={person.photoUrl}
                 alt={person.fullName}
-                className="h-12 w-12 rounded-full object-cover border border-gold-400/40"
+                className="h-12 w-12 rounded-xl object-cover border border-ink-950/15 dark:border-white/15"
               />
             ) : (
-              <div className="flex h-12 w-12 items-center justify-center rounded-full bg-gold-400/15 border border-gold-400/30 text-gold-400">
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-vermilion-500/10 border border-vermilion-500/25 text-vermilion-500">
                 <Film className="h-5 w-5" />
               </div>
             )}
             <div>
-              <p className="text-[11px] font-bold uppercase tracking-widest text-gold-400">
+              <p className="text-[11px] font-bold uppercase tracking-widest text-vermilion-500">
                 {role === "director" ? "Director Filmography" : "Actor Filmography"}
               </p>
-              <h2 className="font-display text-2xl font-bold text-white">{person.fullName}</h2>
+              <h2 className="font-display text-xl font-bold text-ink-950 dark:text-white">
+                {person.fullName}
+              </h2>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="rounded-full border border-white/10 p-2 text-zinc-400 hover:border-gold-400 hover:text-white transition"
+            aria-label="Close drawer"
+            className="rounded-lg border border-ink-950/10 dark:border-white/10 p-2 text-ink-500 hover:border-vermilion-500 hover:text-vermilion-500 transition"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
-        <div className="overflow-y-auto p-6">
+        <div className="flex-1 overflow-y-auto p-6">
           {loading ? (
-            <p className="py-12 text-center text-zinc-400">Loading filmography...</p>
+            <p className="py-12 text-center text-sm text-ink-500 dark:text-zinc-400">
+              Loading filmography...
+            </p>
           ) : error ? (
-            <p className="py-12 text-center text-crimson-500">{error}</p>
+            <p className="py-12 text-center text-sm text-vermilion-500">{error}</p>
           ) : movies.length === 0 ? (
-            <p className="py-12 text-center text-zinc-400">No films found in archive.</p>
+            <p className="py-12 text-center text-sm text-ink-500 dark:text-zinc-400">
+              No films found in FrameVault.
+            </p>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
+            <div className="space-y-3">
               {movies.map((m) => (
                 <div
                   key={m.movieId}
@@ -90,31 +97,39 @@ export default function FilmographyModal({ person, role, onClose }) {
                     onClose();
                     navigate(`/movies/${m.movieId}`);
                   }}
-                  className="group cursor-pointer rounded-xl border border-white/10 bg-noir-850 overflow-hidden hover:border-gold-400/60 transition"
+                  className="group flex items-center gap-4 cursor-pointer rounded-xl border border-ink-950/10 dark:border-white/10 bg-white dark:bg-ink-950 p-3 hover:border-vermilion-500/60 transition"
                 >
-                  <div className="aspect-[2/3] overflow-hidden relative">
-                    <img
-                      src={m.posterUrl}
-                      alt={m.title}
-                      className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-500"
-                    />
-                    <div className="absolute top-2 left-2 flex items-center gap-1 rounded-full bg-black/80 px-2 py-0.5 text-[11px] font-bold text-white">
-                      <Star className="h-3 w-3 fill-gold-400 text-gold-400" />
-                      {m.averageRating > 0 ? m.averageRating.toFixed(1) : "NR"}
+                  <img
+                    src={m.posterUrl}
+                    alt={m.title}
+                    className="h-20 w-14 shrink-0 rounded-lg object-cover"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 text-xs text-ink-500 dark:text-zinc-400">
+                      <span className="font-bold text-vermilion-500 tabular-nums">
+                        {m.releaseYear}
+                      </span>
+                      {m.runtime && <span>· {m.runtime}m</span>}
                     </div>
-                  </div>
-                  <div className="p-3">
-                    <p className="text-sm font-bold text-white line-clamp-1 group-hover:text-gold-300">
+                    <p className="mt-0.5 font-display text-base font-bold text-ink-950 dark:text-white truncate group-hover:text-vermilion-500">
                       {m.title}
                     </p>
-                    <p className="text-xs text-zinc-400 mt-0.5">{m.releaseYear}</p>
+                    {m.genres?.length > 0 && (
+                      <p className="text-xs text-ink-500 dark:text-zinc-400 truncate mt-0.5">
+                        {m.genres.join(" / ")}
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1 rounded-lg bg-paper-100 dark:bg-ink-800 px-2.5 py-1 text-xs font-bold text-ink-950 dark:text-white">
+                    <Star className="h-3.5 w-3.5 fill-vermilion-500 text-vermilion-500" />
+                    {m.averageRating > 0 ? m.averageRating.toFixed(1) : "NR"}
                   </div>
                 </div>
               ))}
             </div>
           )}
         </div>
-      </div>
+      </aside>
     </div>
   );
 }
