@@ -13,7 +13,7 @@ from app.main import create_app
 
 @pytest.fixture()
 def client(tmp_path):
-    test_db = tmp_path / "test_cinema_noir.db"
+    test_db = tmp_path / "test_framevault.db"
     set_db_path(test_db)
     app = create_app()
     with TestClient(app) as test_client:
@@ -24,6 +24,7 @@ def test_health_and_seeded_catalog(client: TestClient):
     res = client.get("/api/health")
     assert res.status_code == 200
     assert res.json()["status"] == "ok"
+    assert res.json()["service"] == "framevault-python"
 
     movies = client.get("/api/movies").json()
     actors = client.get("/api/actors").json()
@@ -198,9 +199,15 @@ def test_watchlist_lifecycle(client: TestClient):
 
 
 def test_spa_and_static_assets_served(client: TestClient):
+    import re
     home = client.get("/")
     assert home.status_code == 200
-    assert "Cinema Noir" in home.text
+    assert "FrameVault" in home.text
+
+    script_match = re.search(r'src="(/app-assets/[^"]+\.js)"', home.text)
+    assert script_match, "Expected built JS bundle reference in index.html"
+    js_res = client.get(script_match.group(1))
+    assert js_res.status_code == 200
 
     poster = client.get("/assets/posters/darkknight.jpg")
     assert poster.status_code == 200
