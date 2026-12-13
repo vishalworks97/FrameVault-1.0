@@ -1,5 +1,4 @@
-import sqlite3
-from typing import List, Optional
+from typing import Any, List, Optional
 
 from app.core.exceptions import NotFoundError
 from app.repositories.actor_repo import ActorRepository
@@ -10,7 +9,7 @@ from app.repositories.review_repo import ReviewRepository
 
 
 class MovieService:
-    def __init__(self, conn: sqlite3.Connection):
+    def __init__(self, conn: Any):
         self.movie_repo = MovieRepository(conn)
         self.actor_repo = ActorRepository(conn)
         self.director_repo = DirectorRepository(conn)

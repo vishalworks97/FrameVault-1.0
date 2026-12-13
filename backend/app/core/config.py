@@ -8,13 +8,20 @@ FRONTEND_DIST_DIR = PROJECT_ROOT / "frontend" / "dist"
 
 IS_VERCEL = bool(os.getenv("VERCEL") or os.getenv("VERCEL_ENV"))
 
-# Supports Neon / Supabase / Vercel Postgres env vars automatically
-DATABASE_URL = (
-    os.getenv("DATABASE_URL")
-    or os.getenv("POSTGRES_URL")
-    or os.getenv("POSTGRES_URL_NON_POOLING")
+# Supports Cloud MySQL (TiDB / Aiven / Railway / PlanetScale / RDS) or local MySQL
+MYSQL_URL = (
+    os.getenv("MYSQL_URL")
+    or os.getenv("MYSQL_PUBLIC_URL")
     or ""
 ).strip()
+DATABASE_URL = (MYSQL_URL or os.getenv("DATABASE_URL") or "").strip()
+
+MYSQL_HOST = os.getenv("MYSQL_HOST", "").strip()
+MYSQL_PORT = int(os.getenv("MYSQL_PORT", "3306") or "3306")
+MYSQL_USER = os.getenv("MYSQL_USER", "").strip()
+MYSQL_PASSWORD = os.getenv("MYSQL_PASSWORD", "")
+MYSQL_DATABASE = (os.getenv("MYSQL_DATABASE") or os.getenv("MYSQLDATABASE") or "framevault").strip()
+MYSQL_SSL_MODE = (os.getenv("MYSQL_SSL_MODE") or os.getenv("MYSQL_SSL") or "").strip()
 
 DEFAULT_DB_PATH = Path(
     os.getenv(

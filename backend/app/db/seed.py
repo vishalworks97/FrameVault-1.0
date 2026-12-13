@@ -1,5 +1,4 @@
 from datetime import date
-import sqlite3
 
 from app.core.security import hash_password
 
@@ -330,20 +329,11 @@ def seed_database(conn) -> None:
         movie_ids[poster_file] = m_id
 
         for g_name in g_list:
-            conn.execute(
-                "INSERT INTO movie_genres (MovieID, GenreID) VALUES (?, ?) ON CONFLICT DO NOTHING",
-                (m_id, genre_ids[g_name]),
-            )
+            conn.insert_ignore("movie_genres", ("MovieID", "GenreID"), (m_id, genre_ids[g_name]))
         for d_name in d_list:
-            conn.execute(
-                "INSERT INTO movie_directors (MovieID, DirectorID) VALUES (?, ?) ON CONFLICT DO NOTHING",
-                (m_id, director_ids[d_name]),
-            )
+            conn.insert_ignore("movie_directors", ("MovieID", "DirectorID"), (m_id, director_ids[d_name]))
         for a_key in a_keys:
-            conn.execute(
-                "INSERT INTO movie_cast (MovieID, ActorID) VALUES (?, ?) ON CONFLICT DO NOTHING",
-                (m_id, actor_ids[a_key]),
-            )
+            conn.insert_ignore("movie_cast", ("MovieID", "ActorID"), (m_id, actor_ids[a_key]))
 
     # 5. Demo Users
     demo_users = [
@@ -377,20 +367,14 @@ def seed_database(conn) -> None:
         ("noir_critic", "fightclub.jpg", 8.9, "Piercing late-90s satire with razor-sharp editing.", "2026-12-03"),
     ]
     for uname, poster, rating, text, rdate in sample_reviews:
-        conn.execute(
-            """
-            INSERT INTO reviews (UserID, MovieID, Rating, ReviewText, ReviewDate)
-            VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT DO NOTHING
-            """,
+        conn.insert_ignore(
+            "reviews",
+            ("UserID", "MovieID", "Rating", "ReviewText", "ReviewDate"),
             (user_ids[uname], movie_ids[poster], rating, text, rdate),
         )
 
     # 7. Initial Watchlist for demo user
     for poster in ["br2049.jpg", "seven.jpg", "parasite.jpg", "dune2.jpg"]:
-        conn.execute(
-            "INSERT INTO watchlist (UserID, MovieID) VALUES (?, ?) ON CONFLICT DO NOTHING",
-            (user_ids["noir_critic"], movie_ids[poster]),
-        )
+        conn.insert_ignore("watchlist", ("UserID", "MovieID"), (user_ids["noir_critic"], movie_ids[poster]))
 
     conn.commit()

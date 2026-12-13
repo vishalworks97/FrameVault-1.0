@@ -16,10 +16,7 @@ class WatchlistRepository:
         return row is not None
 
     def add(self, user_id: int, movie_id: int) -> None:
-        self.conn.execute(
-            "INSERT INTO watchlist (UserID, MovieID) VALUES (?, ?) ON CONFLICT DO NOTHING",
-            (user_id, movie_id),
-        )
+        self.conn.insert_ignore("watchlist", ("UserID", "MovieID"), (user_id, movie_id))
 
     def remove(self, user_id: int, movie_id: int) -> bool:
         cur = self.conn.execute(

@@ -1,5 +1,5 @@
 import re
-import sqlite3
+from typing import Any
 
 from app.core.exceptions import ConflictError, UnauthorizedError, ValidationError
 from app.core.security import create_access_token, hash_password, verify_password
@@ -9,7 +9,7 @@ USERNAME_PATTERN = re.compile(r"^[a-zA-Z0-9_.-]{3,32}$")
 
 
 class AuthService:
-    def __init__(self, conn: sqlite3.Connection):
+    def __init__(self, conn: Any):
         self.user_repo = UserRepository(conn)
 
     def signup(self, username: str, password: str) -> dict:

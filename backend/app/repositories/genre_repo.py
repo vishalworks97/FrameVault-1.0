@@ -1,9 +1,8 @@
-import sqlite3
-from typing import List
+from typing import Any, List
 
 
 class GenreRepository:
-    def __init__(self, conn: sqlite3.Connection):
+    def __init__(self, conn: Any):
         self.conn = conn
 
     def find_all(self) -> List[dict]:

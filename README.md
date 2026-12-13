@@ -1,6 +1,6 @@
 # 🎞️ FrameVault
 
-A full-stack **Film Archive, Reviews & Watchlist Platform** built with a **Python FastAPI** layered backend, normalized **SQLite** relational database (10-table 3NF schema), and a modern **React + Vite + Tailwind CSS** editorial gallery frontend.
+A full-stack **Film Archive, Reviews & Watchlist Platform** built with a **Python FastAPI** layered backend, normalized **MySQL** relational database (via `PyMySQL` + `cryptography`, with automatic **SQLite** fallback for zero-config local/test runs; 10-table 3NF schema), and a modern **React + Vite + Tailwind CSS** editorial gallery frontend.
 
 ## Architecture
 
@@ -14,7 +14,7 @@ FrameVault/
 ├── backend/
 │   ├── app/
 │   │   ├── core/           # Config, PBKDF2 password hashing, JWT auth, domain exceptions
-│   │   ├── db/             # SQLite 3NF DDL schema & auto-seed (97 movies, 101 actors, 49 directors, 17 genres)
+│   │   ├── db/             # MySQL & SQLite 3NF DDL schema & auto-seed (97 movies, 101 actors, 49 directors, 17 genres)
 │   │   ├── models/         # Domain dataclasses
 │   │   ├── schemas/        # Pydantic v2 DTOs
 │   │   ├── repositories/   # Parameterized SQL DAO layer
@@ -64,9 +64,11 @@ pytest -v
 
 This repository is pre-configured for one-click deployment on **Vercel** via `vercel.json`, `api/index.py`, and root `requirements.txt`:
 
-1. Import `vishalworks97/framevault` in the Vercel Dashboard.
+1. Import `vishalworks97/FrameVault-1.0` in the Vercel Dashboard.
 2. Keep the Root Directory as `./` (Vercel auto-detects `vercel.json`).
-3. Click **Deploy**:
+3. Add **Environment Variables** in Vercel (`Settings → Environment Variables`) for persistent **Cloud MySQL** (e.g. TiDB Cloud Serverless, Aiven for MySQL, or Railway):
+   - `MYSQL_URL` or `DATABASE_URL` = `mysql://user:password@host:port/dbname`
+   - `FRAMEVAULT_SECRET` = a strong random JWT signing secret
+4. Click **Deploy**:
    - Vercel builds the React + Vite frontend into `frontend/dist` and runs `scripts/copy-assets.js` to bundle `assets/posters` and `assets/actors` for fast CDN serving.
-   - Vercel deploys the FastAPI backend as a Python Serverless Function at `api/index.py` serving `/api/*` and `/docs` (with SQLite initialized in `/tmp/framevault.db` on Vercel).
-4. *(Optional)* Set `FRAMEVAULT_SECRET` in Vercel Environment Variables for production JWT signing.
+   - Vercel deploys the FastAPI backend as a Python Serverless Function at `api/index.py` serving `/api/*` and `/docs`, connecting to your Cloud MySQL database (or `/tmp/framevault.db` if no MySQL URL is set).

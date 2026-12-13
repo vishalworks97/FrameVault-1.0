@@ -1,5 +1,4 @@
-import sqlite3
-from typing import List
+from typing import Any, List
 
 from app.core.exceptions import NotFoundError, ValidationError
 from app.repositories.movie_repo import MovieRepository
@@ -8,7 +7,7 @@ from app.repositories.watchlist_repo import WatchlistRepository
 
 
 class WatchlistService:
-    def __init__(self, conn: sqlite3.Connection):
+    def __init__(self, conn: Any):
         self.watchlist_repo = WatchlistRepository(conn)
         self.user_repo = UserRepository(conn)
         self.movie_repo = MovieRepository(conn)
