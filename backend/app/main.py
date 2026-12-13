@@ -26,8 +26,8 @@ async def lifespan(_app: FastAPI):
 
 def create_app() -> FastAPI:
     app = FastAPI(
-        title="Cinema Noir API",
-        description="Python FastAPI backend for Cinema Noir movie catalog, reviews, and watchlists.",
+        title="FrameVault API",
+        description="Python FastAPI backend for FrameVault movie catalog, reviews, and watchlists.",
         version="2.0.0",
         lifespan=lifespan,
     )
@@ -55,7 +55,7 @@ def create_app() -> FastAPI:
 
     @app.get("/api/health")
     def health_check():
-        return {"status": "ok", "service": "cinema-noir-python"}
+        return {"status": "ok", "service": "framevault-python"}
 
     # Mount local poster & actor image assets
     if ASSETS_DIR.exists():
@@ -63,7 +63,7 @@ def create_app() -> FastAPI:
 
     # Mount Vite frontend build assets & SPA fallback if built
     if FRONTEND_DIST_DIR.exists():
-        vite_assets = FRONTEND_DIST_DIR / "assets"
+        vite_assets = FRONTEND_DIST_DIR / "app-assets"
         if vite_assets.exists():
             app.mount("/app-assets", StaticFiles(directory=str(vite_assets)), name="app-assets")
 
