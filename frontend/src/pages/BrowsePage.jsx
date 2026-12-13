@@ -23,29 +23,55 @@ export default function BrowsePage() {
   const [genres, setGenres] = useState([]);
   const [years, setYears] = useState([]);
 
-  const [keyword, setKeyword] = useState("");
-  const [year, setYear] = useState("");
-  const [genreId, setGenreId] = useState(searchParams.get("genreId") || "");
-  const [sort, setSort] = useState("rating");
+  const [keyword, setKeyword] = useState(() => searchParams.get("keyword") || "");
+  const [debouncedKeyword, setDebouncedKeyword] = useState(() => searchParams.get("keyword") || "");
+  const [year, setYear] = useState(() => searchParams.get("year") || "");
+  const [genreId, setGenreId] = useState(() => searchParams.get("genreId") || "");
+  const [sort, setSort] = useState(() => searchParams.get("sort") || "rating");
   const [viewMode, setViewMode] = useState("grid");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   const navigate = useNavigate();
-  const { user, watchlistIds, toggleWatchlist } = useAuth();
+  const { user, watchlistIds, pendingWatchlistIds, toggleWatchlist } = useAuth();
 
+  // Sync URL query params into state when navigating via Back/Forward or genre links
   useEffect(() => {
-    const paramGenre = searchParams.get("genreId") || "";
-    if (paramGenre !== genreId) {
-      setGenreId(paramGenre);
-    }
+    const pKw = searchParams.get("keyword") || "";
+    const pYear = searchParams.get("year") || "";
+    const pGenre = searchParams.get("genreId") || "";
+    const pSort = searchParams.get("sort") || "rating";
+    setKeyword(pKw);
+    setDebouncedKeyword(pKw);
+    setYear(pYear);
+    setGenreId(pGenre);
+    setSort(pSort);
   }, [searchParams]);
 
+  // Debounce keyword search input & keep URL query parameters updated
   useEffect(() => {
-    Promise.all([api.getGenres(), api.getYears()])
-      .then(([gData, yData]) => {
+    const timer = setTimeout(() => {
+      setDebouncedKeyword(keyword);
+      const next = new URLSearchParams();
+      if (keyword.trim()) next.set("keyword", keyword.trim());
+      if (year) next.set("year", year);
+      if (genreId) next.set("genreId", genreId);
+      if (sort && sort !== "rating") next.set("sort", sort);
+      if (next.toString() !== searchParams.toString()) {
+        setSearchParams(next, { replace: true });
+      }
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [keyword, year, genreId, sort, searchParams, setSearchParams]);
+
+  // Load static reference filters + global spotlight films once
+  useEffect(() => {
+    Promise.all([api.getGenres(), api.getYears(), api.getMovies({ sort: "rating" })])
+      .then(([gData, yData, allTop]) => {
         setGenres(gData);
         setYears(yData);
+        const rated = allTop.filter((m) => m.averageRating >= 8.5);
+        setTopSpotlights(rated.length > 0 ? rated.slice(0, 8) : allTop.slice(0, 5));
       })
       .catch((err) => console.error(err));
   }, []);
@@ -55,14 +81,9 @@ export default function BrowsePage() {
     setLoading(true);
     setError("");
     api
-      .getMovies({ keyword, year, genreId, sort })
+      .getMovies({ keyword: debouncedKeyword, year, genreId, sort })
       .then((data) => {
-        if (!active) return;
-        setMovies(data);
-        if (topSpotlights.length === 0 && data.length > 0) {
-          const rated = data.filter((m) => m.averageRating >= 8.5);
-          setTopSpotlights(rated.length > 0 ? rated.slice(0, 8) : data.slice(0, 5));
-        }
+        if (active) setMovies(data);
       })
       .catch((err) => {
         if (active) setError(err.message);
@@ -73,10 +94,20 @@ export default function BrowsePage() {
     return () => {
       active = false;
     };
-  }, [keyword, year, genreId, sort]);
+  }, [debouncedKeyword, year, genreId, sort]);
+
+  const updateFilterParams = (nextKeyword, nextYear, nextGenre, nextSort) => {
+    const next = new URLSearchParams();
+    if (nextKeyword.trim()) next.set("keyword", nextKeyword.trim());
+    if (nextYear) next.set("year", String(nextYear));
+    if (nextGenre) next.set("genreId", String(nextGenre));
+    if (nextSort && nextSort !== "rating") next.set("sort", nextSort);
+    setSearchParams(next);
+  };
 
   const clearFilters = () => {
     setKeyword("");
+    setDebouncedKeyword("");
     setYear("");
     setGenreId("");
     setSort("rating");
@@ -85,24 +116,35 @@ export default function BrowsePage() {
 
   const handleGenreSelect = (nextGenreId) => {
     setGenreId(nextGenreId);
-    if (nextGenreId) {
-      setSearchParams({ genreId: String(nextGenreId) });
-    } else {
-      setSearchParams({});
-    }
+    updateFilterParams(keyword, year, nextGenreId, sort);
+  };
+
+  const handleYearSelect = (nextYear) => {
+    setYear(nextYear);
+    updateFilterParams(keyword, nextYear, genreId, sort);
+  };
+
+  const handleSortSelect = (nextSort) => {
+    setSort(nextSort);
+    updateFilterParams(keyword, year, genreId, nextSort);
   };
 
   const hasFilters = keyword || year || genreId || sort !== "rating";
   const spotlight = topSpotlights[spotlightIndex % Math.max(topSpotlights.length, 1)];
   const spotlightSaved = spotlight ? watchlistIds.has(spotlight.movieId) : false;
+  const spotlightPending = spotlight ? pendingWatchlistIds.has(spotlight.movieId) : false;
 
   const handleSpotlightWatchlist = async () => {
-    if (!spotlight) return;
+    if (!spotlight || spotlightPending) return;
     if (!user) {
       navigate("/login");
       return;
     }
-    await toggleWatchlist(spotlight.movieId);
+    try {
+      await toggleWatchlist(spotlight.movieId);
+    } catch {
+      // handled cleanly by auth/error state
+    }
   };
 
   return (
@@ -113,7 +155,7 @@ export default function BrowsePage() {
           <div className="mx-auto max-w-7xl px-4 py-10 sm:px-6 lg:px-8 lg:py-14">
             <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12">
               {/* Left Editorial Copy */}
-              <div className="lg:col-span-7 space-y-5">
+              <div className="lg:col-span-7 space-y-5 min-w-0">
                 <div className="flex flex-wrap items-center gap-3">
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-vermilion-500 px-3 py-1 text-[11px] font-bold uppercase tracking-widest text-white">
                     Vault Spotlight #{(spotlightIndex % topSpotlights.length) + 1}
@@ -123,7 +165,7 @@ export default function BrowsePage() {
                   </span>
                 </div>
 
-                <h1 className="font-display text-4xl font-bold tracking-tight text-ink-950 dark:text-white sm:text-5xl lg:text-6xl leading-[1.06]">
+                <h1 className="font-display text-3xl sm:text-5xl lg:text-6xl font-bold tracking-tight text-ink-950 dark:text-white leading-[1.06] break-words">
                   {spotlight.title}
                 </h1>
 
@@ -158,8 +200,9 @@ export default function BrowsePage() {
                     <ArrowRight className="h-4 w-4" />
                   </button>
                   <button
+                    disabled={spotlightPending}
                     onClick={handleSpotlightWatchlist}
-                    className={`inline-flex items-center gap-2 rounded-full border px-5 py-3 text-sm font-semibold transition ${
+                    className={`inline-flex items-center gap-2 rounded-full border px-5 py-3 text-sm font-semibold transition disabled:opacity-60 ${
                       spotlightSaved
                         ? "border-vermilion-500 bg-vermilion-500/10 text-vermilion-500"
                         : "border-ink-950/15 dark:border-white/15 bg-white dark:bg-ink-950 text-ink-950 dark:text-white hover:border-vermilion-500"
@@ -184,7 +227,7 @@ export default function BrowsePage() {
               <div className="lg:col-span-5 flex justify-center lg:justify-end">
                 <div
                   onClick={() => navigate(`/movies/${spotlight.movieId}`)}
-                  className="group relative w-64 sm:w-72 cursor-pointer rounded-2xl border border-ink-950/10 dark:border-white/15 bg-white dark:bg-ink-950 p-2.5 shadow-editorial dark:shadow-editorialDark transition-transform duration-300 hover:-translate-y-1"
+                  className="group relative w-56 sm:w-72 cursor-pointer rounded-2xl border border-ink-950/10 dark:border-white/15 bg-white dark:bg-ink-950 p-2.5 shadow-editorial dark:shadow-editorialDark transition-transform duration-300 hover:-translate-y-1"
                 >
                   <div className="aspect-[2/3] overflow-hidden rounded-xl">
                     <img
@@ -241,6 +284,7 @@ export default function BrowsePage() {
               <input
                 id="searchInput"
                 type="text"
+                maxLength={100}
                 value={keyword}
                 onChange={(e) => setKeyword(e.target.value)}
                 placeholder="Search films in FrameVault..."
@@ -252,7 +296,7 @@ export default function BrowsePage() {
               <select
                 id="yearFilter"
                 value={year}
-                onChange={(e) => setYear(e.target.value)}
+                onChange={(e) => handleYearSelect(e.target.value)}
                 aria-label="Filter by release year"
                 className="w-full rounded-xl border border-ink-950/10 dark:border-white/10 bg-paper-50 dark:bg-ink-950 px-3 py-2.5 text-sm text-ink-900 dark:text-zinc-200 focus:border-vermilion-500 focus:outline-none"
               >
@@ -286,7 +330,7 @@ export default function BrowsePage() {
               <select
                 id="sortSelect"
                 value={sort}
-                onChange={(e) => setSort(e.target.value)}
+                onChange={(e) => handleSortSelect(e.target.value)}
                 aria-label="Sort movies"
                 className="w-full rounded-xl border border-ink-950/10 dark:border-white/10 bg-paper-50 dark:bg-ink-950 px-3 py-2.5 text-sm text-ink-900 dark:text-zinc-200 focus:border-vermilion-500 focus:outline-none"
               >
@@ -399,6 +443,7 @@ export default function BrowsePage() {
                 <tbody className="divide-y divide-ink-950/5 dark:divide-white/5">
                   {movies.map((m, idx) => {
                     const saved = watchlistIds.has(m.movieId);
+                    const pending = pendingWatchlistIds.has(m.movieId);
                     return (
                       <tr
                         key={m.movieId}
@@ -437,15 +482,20 @@ export default function BrowsePage() {
                         </td>
                         <td className="px-4 py-3 text-right">
                           <button
+                            disabled={pending}
                             onClick={async (e) => {
                               e.stopPropagation();
                               if (!user) {
                                 navigate("/login");
                                 return;
                               }
-                              await toggleWatchlist(m.movieId);
+                              try {
+                                await toggleWatchlist(m.movieId);
+                              } catch {
+                                // handled cleanly
+                              }
                             }}
-                            className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
+                            className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition disabled:opacity-60 ${
                               saved
                                 ? "border-vermilion-500 bg-vermilion-500 text-white"
                                 : "border-ink-950/15 dark:border-white/15 text-ink-700 dark:text-zinc-300 hover:border-vermilion-500"

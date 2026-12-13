@@ -8,7 +8,7 @@ import { api } from "../services/api";
 export default function MovieDetailsPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { user, watchlistIds, toggleWatchlist, refreshWatchlist } = useAuth();
+  const { user, watchlistIds, pendingWatchlistIds, toggleWatchlist, refreshWatchlist } = useAuth();
 
   const [details, setDetails] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -22,6 +22,9 @@ export default function MovieDetailsPage() {
   const [editingId, setEditingId] = useState(null);
   const [editRating, setEditRating] = useState(8.5);
   const [editComment, setEditComment] = useState("");
+  const [editError, setEditError] = useState("");
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
 
   const [modalTarget, setModalTarget] = useState(null);
 
@@ -66,14 +69,20 @@ export default function MovieDetailsPage() {
 
   const { movie, actors, directors, genres, reviews, averageRating, reviewCount } = details;
   const inWatchlist = watchlistIds.has(movie.movieId);
+  const watchlistPending = pendingWatchlistIds.has(movie.movieId);
   const userHasReviewed = user ? reviews.some((r) => r.userId === user.userId) : false;
 
   const handleToggleWatchlist = async () => {
+    if (watchlistPending) return;
     if (!user) {
       navigate("/login");
       return;
     }
-    await toggleWatchlist(movie.movieId);
+    try {
+      await toggleWatchlist(movie.movieId);
+    } catch (err) {
+      setReviewError(err.message);
+    }
   };
 
   const handleReviewSubmit = async (e) => {
@@ -82,10 +91,14 @@ export default function MovieDetailsPage() {
       navigate("/login");
       return;
     }
+    if (!comment.trim()) {
+      setReviewError("Please write a review comment before publishing.");
+      return;
+    }
     setReviewError("");
     setSubmitting(true);
     try {
-      await api.addReview(user.userId, movie.movieId, Number(rating), comment);
+      await api.addReview(user.userId, movie.movieId, Number(rating), comment.trim());
       setComment("");
       await Promise.all([loadDetails(), refreshWatchlist()]);
     } catch (err) {
@@ -96,27 +109,41 @@ export default function MovieDetailsPage() {
   };
 
   const startEdit = (rev) => {
+    setReviewError("");
+    setEditError("");
     setEditingId(rev.reviewId);
     setEditRating(rev.rating);
     setEditComment(rev.comment);
   };
 
   const handleSaveEdit = async (reviewId) => {
+    if (!editComment.trim()) {
+      setEditError("Review comment cannot be empty.");
+      return;
+    }
+    setEditError("");
+    setSavingEdit(true);
     try {
-      await api.updateReview(reviewId, Number(editRating), editComment);
+      await api.updateReview(reviewId, Number(editRating), editComment.trim());
       setEditingId(null);
       await Promise.all([loadDetails(), refreshWatchlist()]);
     } catch (err) {
-      setReviewError(err.message);
+      setEditError(err.message);
+    } finally {
+      setSavingEdit(false);
     }
   };
 
   const handleDeleteReview = async (reviewId) => {
+    setReviewError("");
+    setDeletingId(reviewId);
     try {
       await api.deleteReview(reviewId);
       await Promise.all([loadDetails(), refreshWatchlist()]);
     } catch (err) {
       setReviewError(err.message);
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -224,8 +251,9 @@ export default function MovieDetailsPage() {
               <div className="pt-2">
                 <button
                   id="watchlistToggleBtn"
+                  disabled={watchlistPending}
                   onClick={handleToggleWatchlist}
-                  className={`inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-bold transition ${
+                  className={`inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-bold transition disabled:opacity-60 ${
                     inWatchlist
                       ? "border border-vermilion-500 bg-vermilion-500/10 text-vermilion-500 hover:bg-vermilion-500 hover:text-white"
                       : "bg-ink-950 dark:bg-vermilion-500 text-white hover:bg-vermilion-500 dark:hover:bg-vermilion-600"
@@ -404,9 +432,10 @@ export default function MovieDetailsPage() {
                               <Edit3 className="h-3.5 w-3.5" />
                             </button>
                             <button
+                              disabled={deletingId === r.reviewId}
                               onClick={() => handleDeleteReview(r.reviewId)}
                               title="Delete review"
-                              className="rounded-lg border border-ink-950/10 dark:border-white/10 p-1.5 text-ink-500 hover:border-vermilion-500 hover:text-vermilion-500"
+                              className="rounded-lg border border-ink-950/10 dark:border-white/10 p-1.5 text-ink-500 hover:border-vermilion-500 hover:text-vermilion-500 disabled:opacity-50"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
                             </button>
@@ -437,6 +466,9 @@ export default function MovieDetailsPage() {
                           onChange={(e) => setEditComment(e.target.value)}
                           className="w-full rounded-xl border border-ink-950/15 dark:border-white/15 bg-paper-50 dark:bg-ink-950 p-3 text-sm text-ink-950 dark:text-white"
                         />
+                        {editError && (
+                          <p className="text-xs font-medium text-vermilion-500">{editError}</p>
+                        )}
                         <div className="flex gap-2 justify-end">
                           <button
                             onClick={() => setEditingId(null)}
@@ -445,10 +477,11 @@ export default function MovieDetailsPage() {
                             Cancel
                           </button>
                           <button
+                            disabled={savingEdit}
                             onClick={() => handleSaveEdit(r.reviewId)}
-                            className="rounded-full bg-vermilion-500 px-4 py-1.5 text-xs font-bold text-white"
+                            className="rounded-full bg-vermilion-500 px-4 py-1.5 text-xs font-bold text-white disabled:opacity-50"
                           >
-                            Save Changes
+                            {savingEdit ? "Saving..." : "Save Changes"}
                           </button>
                         </div>
                       </div>

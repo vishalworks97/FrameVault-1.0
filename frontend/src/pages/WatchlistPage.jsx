@@ -130,7 +130,7 @@ export default function WatchlistPage() {
             >
               <div
                 onClick={() => navigate(`/movies/${movie.movieId}`)}
-                className="w-32 shrink-0 cursor-pointer overflow-hidden bg-paper-200 dark:bg-ink-800"
+                className="w-24 sm:w-32 shrink-0 cursor-pointer overflow-hidden bg-paper-200 dark:bg-ink-800"
               >
                 <img
                   src={movie.posterUrl}
@@ -175,17 +175,17 @@ export default function WatchlistPage() {
                   </div>
                 </div>
 
-                <div className="mt-4 flex items-center justify-between border-t border-ink-950/10 dark:border-white/10 pt-3">
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-ink-950/10 dark:border-white/10 pt-3">
                   <button
                     onClick={() => navigate(`/movies/${movie.movieId}`)}
-                    className="text-xs font-bold text-vermilion-500 hover:underline"
+                    className="whitespace-nowrap text-xs font-bold text-vermilion-500 hover:underline"
                   >
                     Open Dossier &rarr;
                   </button>
                   <button
                     onClick={() => toggleWatchlist(movie.movieId)}
                     title="Remove from watchlist"
-                    className="inline-flex items-center gap-1 rounded-full border border-ink-950/15 dark:border-white/15 px-3 py-1 text-xs font-semibold text-ink-700 dark:text-zinc-300 hover:border-vermilion-500 hover:text-vermilion-500 transition"
+                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-ink-950/15 dark:border-white/15 px-3 py-1 text-xs font-semibold text-ink-700 dark:text-zinc-300 hover:border-vermilion-500 hover:text-vermilion-500 transition"
                   >
                     <Trash2 className="h-3.5 w-3.5" /> Remove
                   </button>

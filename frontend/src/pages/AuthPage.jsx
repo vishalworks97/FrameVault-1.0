@@ -1,6 +1,6 @@
 import { Eye, EyeOff, Film, Sparkles } from "lucide-react";
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, Navigate, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../services/api";
 
@@ -12,17 +12,30 @@ export default function AuthPage({ mode = "login" }) {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
-  const { setSession } = useAuth();
+  const { user, setSession } = useAuth();
   const navigate = useNavigate();
+
+  if (user) {
+    return <Navigate to="/" replace />;
+  }
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    const cleanUser = username.trim();
+    if (!cleanUser) {
+      setError("Username cannot be empty.");
+      return;
+    }
+    if (isSignup && (!password.trim() || password.length < 6)) {
+      setError("Password must be at least 6 non-whitespace characters.");
+      return;
+    }
     setError("");
     setLoading(true);
     try {
       const userObj = isSignup
-        ? await api.signup(username, password)
-        : await api.login(username, password);
+        ? await api.signup(cleanUser, password)
+        : await api.login(cleanUser, password);
       setSession(userObj);
       navigate("/");
     } catch (err) {
@@ -124,10 +137,10 @@ export default function AuthPage({ mode = "login" }) {
                   id="passwordInput"
                   type={showPw ? "text" : "password"}
                   required
-                  minLength={4}
+                  minLength={isSignup ? 6 : 1}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Minimum 4 characters"
+                  placeholder={isSignup ? "Minimum 6 characters" : "Enter your password"}
                   className="w-full rounded-xl border border-ink-950/15 dark:border-white/15 bg-paper-50 dark:bg-ink-950 px-4 py-3 pr-11 text-sm text-ink-950 dark:text-white placeholder-ink-500 dark:placeholder-zinc-500 focus:border-vermilion-500 focus:outline-none"
                 />
                 <button
