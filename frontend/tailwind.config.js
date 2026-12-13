@@ -1,34 +1,37 @@
 /** @type {import('tailwindcss').Config} */
 export default {
+  darkMode: "class",
   content: ["./index.html", "./src/**/*.{js,jsx}"],
   theme: {
     extend: {
       colors: {
-        noir: {
-          950: "#08090C",
-          900: "#0E1015",
-          850: "#14171F",
-          800: "#1B1F2A",
-          700: "#272C3A",
+        paper: {
+          50: "#FAF8F4",
+          100: "#F4F0E8",
+          200: "#E8E2D6",
+          300: "#D6CEC0",
         },
-        gold: {
-          300: "#F6DB8E",
-          400: "#EBC364",
-          500: "#D9A83E",
-          600: "#B88622",
+        ink: {
+          950: "#0D0E12",
+          900: "#14161D",
+          800: "#1E212B",
+          700: "#2C303D",
+          500: "#5D6373",
         },
-        crimson: {
-          500: "#C83E4D",
-          600: "#A42B39",
+        vermilion: {
+          400: "#F0533C",
+          500: "#D9381E",
+          600: "#B82B14",
         },
       },
       fontFamily: {
-        display: ['"Playfair Display"', "Georgia", "serif"],
-        sans: ['"Plus Jakarta Sans"', "Inter", "system-ui", "sans-serif"],
+        display: ['"Space Grotesk"', "system-ui", "sans-serif"],
+        serif: ['"Instrument Serif"', "Georgia", "serif"],
+        sans: ['"DM Sans"', "system-ui", "sans-serif"],
       },
       boxShadow: {
-        cinema: "0 24px 64px -12px rgba(0, 0, 0, 0.85)",
-        goldGlow: "0 0 28px rgba(235, 195, 100, 0.22)",
+        editorial: "0 18px 45px -15px rgba(13, 14, 18, 0.14)",
+        editorialDark: "0 24px 60px -12px rgba(0, 0, 0, 0.65)",
       },
     },
   },

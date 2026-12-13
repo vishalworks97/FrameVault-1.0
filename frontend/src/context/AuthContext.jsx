@@ -6,7 +6,7 @@ const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => {
     try {
-      const raw = localStorage.getItem("cinema_noir_auth");
+      const raw = localStorage.getItem("framevault_auth");
       return raw ? JSON.parse(raw) : null;
     } catch {
       return null;
@@ -37,12 +37,12 @@ export function AuthProvider({ children }) {
   }, [user, refreshWatchlist]);
 
   const setSession = (userObj) => {
-    localStorage.setItem("cinema_noir_auth", JSON.stringify(userObj));
+    localStorage.setItem("framevault_auth", JSON.stringify(userObj));
     setUser(userObj);
   };
 
   const logout = () => {
-    localStorage.removeItem("cinema_noir_auth");
+    localStorage.removeItem("framevault_auth");
     setUser(null);
     setWatchlist([]);
     setWatchlistIds(new Set());

@@ -19,69 +19,70 @@ export default function MovieCard({ movie }) {
   return (
     <article
       onClick={() => navigate(`/movies/${movie.movieId}`)}
-      className="group relative flex flex-col overflow-hidden rounded-2xl border border-white/10 bg-noir-900 transition-all duration-300 hover:-translate-y-1 hover:border-gold-400/50 hover:shadow-goldGlow cursor-pointer"
+      className="group flex flex-col overflow-hidden rounded-2xl border border-ink-950/10 dark:border-white/10 bg-white dark:bg-ink-900 transition-all duration-300 hover:-translate-y-1 hover:border-vermilion-500/60 hover:shadow-editorial dark:hover:shadow-editorialDark cursor-pointer"
     >
-      <div className="relative aspect-[2/3] overflow-hidden bg-noir-850">
+      {/* Clean Framed Poster */}
+      <div className="relative aspect-[2/3] overflow-hidden bg-paper-200 dark:bg-ink-800">
         <img
           src={movie.posterUrl}
           alt={movie.title}
           loading="lazy"
           className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-noir-950 via-noir-950/20 to-transparent opacity-85" />
 
-        {/* Rating Badge */}
-        <div className="absolute left-3 top-3 flex items-center gap-1 rounded-full bg-noir-950/85 backdrop-blur-md border border-white/10 px-2.5 py-1 text-xs font-bold">
-          <Star className="h-3.5 w-3.5 fill-gold-400 text-gold-400" />
-          <span className="tabular-nums text-white">
+        {/* Top-left Score Pill */}
+        <div className="absolute left-2.5 top-2.5 inline-flex items-center gap-1 rounded-lg bg-ink-950/85 backdrop-blur-md px-2 py-1 text-[11px] font-bold text-white">
+          <Star className="h-3 w-3 fill-vermilion-400 text-vermilion-400" />
+          <span className="tabular-nums">
             {movie.averageRating > 0 ? movie.averageRating.toFixed(1) : "NR"}
           </span>
         </div>
 
-        {/* Watchlist Quick Button */}
+        {/* Top-right Save Button */}
         <button
           type="button"
           onClick={handleWatchlistClick}
-          title={inWatchlist ? "Remove from Watchlist" : "Add to Watchlist"}
-          className={`absolute right-3 top-3 flex h-8 w-8 items-center justify-center rounded-full border backdrop-blur-md transition ${
+          title={inWatchlist ? "Remove from Vault" : "Save to Vault"}
+          className={`absolute right-2.5 top-2.5 flex h-8 w-8 items-center justify-center rounded-lg border backdrop-blur-md transition ${
             inWatchlist
-              ? "border-gold-400 bg-gold-400 text-noir-950"
-              : "border-white/20 bg-noir-950/75 text-zinc-200 hover:border-gold-400 hover:text-gold-400"
+              ? "border-vermilion-500 bg-vermilion-500 text-white"
+              : "border-white/25 bg-ink-950/75 text-white hover:border-vermilion-400 hover:bg-vermilion-500"
           }`}
         >
           {inWatchlist ? <Check className="h-4 w-4 stroke-[2.5]" /> : <Bookmark className="h-4 w-4" />}
         </button>
+      </div>
 
-        {/* Bottom Overlay Metadata */}
-        <div className="absolute inset-x-0 bottom-0 p-4">
-          <div className="mb-1.5 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-zinc-300">
-            <span className="tabular-nums text-gold-300">{movie.releaseYear}</span>
-            {movie.runtime && (
-              <>
-                <span className="text-zinc-600">•</span>
-                <span className="inline-flex items-center gap-1 tabular-nums">
-                  <Clock className="h-3 w-3 text-zinc-400" />
+      {/* Crisp Editorial Footer Block Below Poster */}
+      <div className="flex flex-1 flex-col justify-between p-3.5">
+        <div>
+          <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-ink-500 dark:text-zinc-400">
+            <span className="tabular-nums text-vermilion-500 font-bold">{movie.releaseYear}</span>
+            <div className="flex items-center gap-1.5">
+              {movie.runtime && (
+                <span className="inline-flex items-center gap-0.5 tabular-nums">
+                  <Clock className="h-3 w-3" />
                   {movie.runtime}m
                 </span>
-              </>
-            )}
-            {movie.contentRating && (
-              <span className="ml-auto rounded border border-white/15 bg-white/5 px-1.5 py-0.5 text-[10px] text-zinc-300">
-                {movie.contentRating}
-              </span>
-            )}
+              )}
+              {movie.contentRating && (
+                <span className="rounded border border-ink-950/15 dark:border-white/15 px-1.5 py-0.2 text-[10px] font-bold text-ink-700 dark:text-zinc-300">
+                  {movie.contentRating}
+                </span>
+              )}
+            </div>
           </div>
 
-          <h3 className="font-display text-base font-bold leading-snug text-white line-clamp-1 group-hover:text-gold-300 transition-colors">
+          <h3 className="mt-1.5 font-display text-sm font-bold leading-snug text-ink-950 dark:text-white line-clamp-1 group-hover:text-vermilion-500 transition-colors">
             {movie.title}
           </h3>
-
-          {movie.genres?.length > 0 && (
-            <p className="mt-1 text-[11px] text-zinc-400 line-clamp-1">
-              {movie.genres.slice(0, 3).join(" · ")}
-            </p>
-          )}
         </div>
+
+        {movie.genres?.length > 0 && (
+          <p className="mt-2 text-[11px] font-medium text-ink-500 dark:text-zinc-400 line-clamp-1">
+            {movie.genres.slice(0, 2).join(" / ")}
+          </p>
+        )}
       </div>
     </article>
   );

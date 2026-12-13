@@ -2,7 +2,7 @@ const BASE_URL = "/api";
 
 function getStoredAuth() {
   try {
-    const raw = localStorage.getItem("cinema_noir_auth");
+    const raw = localStorage.getItem("framevault_auth");
     return raw ? JSON.parse(raw) : null;
   } catch {
     return null;

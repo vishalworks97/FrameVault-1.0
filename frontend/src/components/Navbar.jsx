@@ -1,16 +1,20 @@
-import { Bookmark, Clapperboard, Film, LogOut, Menu, User, Users, X } from "lucide-react";
+import { Bookmark, Film, LogOut, Menu, Moon, Sun, User, Users, X } from "lucide-react";
 import { useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { useTheme } from "../context/ThemeContext";
 
 export default function Navbar() {
   const { user, watchlistIds, logout } = useAuth();
+  const { dark, toggleTheme } = useTheme();
   const [mobileOpen, setMobileOpen] = useState(false);
   const navigate = useNavigate();
 
-  const linkClass = ({ isActive }) =>
-    `inline-flex items-center gap-2 whitespace-nowrap text-sm font-semibold transition-colors ${
-      isActive ? "text-gold-400" : "text-zinc-400 hover:text-zinc-100"
+  const navLinkClass = ({ isActive }) =>
+    `inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-semibold tracking-wide transition-all ${
+      isActive
+        ? "bg-ink-950 text-paper-50 dark:bg-vermilion-500 dark:text-white"
+        : "text-ink-500 hover:text-ink-950 dark:text-zinc-300 dark:hover:text-white"
     }`;
 
   const handleLogout = () => {
@@ -20,51 +24,68 @@ export default function Navbar() {
   };
 
   return (
-    <header className="sticky top-0 z-50 border-b border-white/10 bg-noir-950/85 backdrop-blur-xl">
-      <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3.5 sm:px-6 lg:px-8">
-        <div className="flex items-center gap-6 lg:gap-8">
-          <Link to="/" className="group flex shrink-0 items-center gap-2.5 whitespace-nowrap">
-            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-gold-400/15 border border-gold-400/30 text-gold-400 group-hover:bg-gold-400 group-hover:text-noir-950 transition">
-              <Clapperboard className="h-5 w-5" />
+    <header className="sticky top-0 z-50 border-b border-ink-950/10 dark:border-white/10 bg-paper-50/90 dark:bg-ink-950/90 backdrop-blur-xl">
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
+        {/* Brand */}
+        <Link to="/" className="group flex shrink-0 items-center gap-2.5 whitespace-nowrap">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-vermilion-500 text-white shadow-sm group-hover:bg-vermilion-600 transition">
+            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2.2">
+              <rect x="3" y="4" width="18" height="16" rx="2" />
+              <path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4" />
+            </svg>
+          </span>
+          <div className="flex items-baseline gap-1">
+            <span className="font-display text-lg font-bold tracking-tight text-ink-950 dark:text-white">
+              Frame
             </span>
-            <span className="font-display text-xl font-bold tracking-tight text-white">
-              CINEMA <span className="italic text-gold-400">NOIR</span>
-            </span>
-          </Link>
+            <span className="font-serif text-xl italic text-vermilion-500">Vault</span>
+          </div>
+        </Link>
 
-          <nav className="hidden lg:flex items-center gap-6">
-            <NavLink to="/" end className={linkClass}>
-              <Film className="h-4 w-4" />
-              Browse Catalog
-            </NavLink>
-            <NavLink to="/actors" className={linkClass}>
-              <Users className="h-4 w-4" />
-              Cast & Directors
-            </NavLink>
-            <NavLink to="/watchlist" className={linkClass}>
-              <Bookmark className="h-4 w-4" />
-              Watchlist
-              {user && watchlistIds.size > 0 && (
-                <span className="rounded-full bg-gold-400/20 px-2 py-0.5 text-xs font-bold text-gold-300">
-                  {watchlistIds.size}
-                </span>
-              )}
-            </NavLink>
-          </nav>
-        </div>
+        {/* Center Segmented Nav */}
+        <nav className="hidden lg:flex items-center gap-1 rounded-full border border-ink-950/10 dark:border-white/10 bg-paper-100/80 dark:bg-ink-900 p-1">
+          <NavLink to="/" end className={navLinkClass}>
+            <Film className="h-3.5 w-3.5" />
+            Archive
+          </NavLink>
+          <NavLink to="/actors" className={navLinkClass}>
+            <Users className="h-3.5 w-3.5" />
+            Talent
+          </NavLink>
+          <NavLink to="/watchlist" className={navLinkClass}>
+            <Bookmark className="h-3.5 w-3.5" />
+            My Vault
+            {user && watchlistIds.size > 0 && (
+              <span className="ml-0.5 rounded-full bg-vermilion-500 px-1.5 py-0.2 text-[10px] font-bold text-white">
+                {watchlistIds.size}
+              </span>
+            )}
+          </NavLink>
+        </nav>
 
-        <div className="hidden lg:flex shrink-0 items-center gap-3 whitespace-nowrap">
+        {/* Right Controls */}
+        <div className="hidden lg:flex shrink-0 items-center gap-2.5 whitespace-nowrap">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label="Toggle color theme"
+            title={dark ? "Switch to Archival Paper (Light)" : "Switch to Theater Mode (Dark)"}
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-ink-950/10 dark:border-white/10 bg-white dark:bg-ink-900 text-ink-700 dark:text-zinc-300 hover:border-vermilion-500 hover:text-vermilion-500 transition"
+          >
+            {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </button>
+
           {user ? (
             <>
-              <div className="flex items-center gap-2 rounded-full border border-white/10 bg-noir-850 px-3.5 py-1.5 text-sm">
-                <User className="h-4 w-4 text-gold-400" />
-                <span className="font-semibold text-zinc-100">{user.username}</span>
+              <div className="flex items-center gap-2 rounded-full border border-ink-950/10 dark:border-white/10 bg-white dark:bg-ink-900 px-3.5 py-1.5 text-xs font-semibold">
+                <User className="h-3.5 w-3.5 text-vermilion-500" />
+                <span className="text-ink-950 dark:text-white">{user.username}</span>
               </div>
               <button
                 onClick={handleLogout}
-                className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-noir-850 px-4 py-1.5 text-sm font-medium text-zinc-300 hover:border-crimson-500/60 hover:text-crimson-500 transition"
+                className="inline-flex items-center gap-1.5 rounded-full border border-ink-950/10 dark:border-white/10 bg-white dark:bg-ink-900 px-3.5 py-1.5 text-xs font-semibold text-ink-700 dark:text-zinc-300 hover:border-vermilion-500 hover:text-vermilion-500 transition"
               >
-                <LogOut className="h-4 w-4" />
+                <LogOut className="h-3.5 w-3.5" />
                 Sign Out
               </button>
             </>
@@ -72,49 +93,60 @@ export default function Navbar() {
             <>
               <Link
                 to="/login"
-                className="rounded-full border border-white/15 px-4 py-1.5 text-sm font-semibold text-zinc-200 hover:border-gold-400 hover:text-gold-300 transition"
+                className="rounded-full border border-ink-950/15 dark:border-white/15 px-4 py-1.5 text-xs font-semibold text-ink-900 dark:text-zinc-200 hover:border-ink-950 dark:hover:border-white transition"
               >
                 Sign In
               </Link>
               <Link
                 to="/signup"
-                className="rounded-full bg-gold-400 px-4 py-1.5 text-sm font-bold text-noir-950 shadow-goldGlow hover:bg-gold-300 transition"
+                className="rounded-full bg-vermilion-500 px-4 py-1.5 text-xs font-bold text-white hover:bg-vermilion-600 transition"
               >
-                Join Archive
+                Join Vault
               </Link>
             </>
           )}
         </div>
 
-        <button
-          onClick={() => setMobileOpen(!mobileOpen)}
-          className="lg:hidden rounded-lg border border-white/10 p-2 text-zinc-300 hover:text-white"
-          aria-label="Toggle Menu"
-        >
-          {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-        </button>
+        {/* Mobile Controls */}
+        <div className="flex lg:hidden items-center gap-2">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label="Toggle color theme"
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-ink-950/10 dark:border-white/10 bg-white dark:bg-ink-900 text-ink-700 dark:text-zinc-300"
+          >
+            {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          </button>
+          <button
+            onClick={() => setMobileOpen(!mobileOpen)}
+            className="rounded-lg border border-ink-950/10 dark:border-white/10 p-2 text-ink-800 dark:text-zinc-200"
+            aria-label="Toggle Menu"
+          >
+            {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+          </button>
+        </div>
       </div>
 
       {mobileOpen && (
-        <div className="lg:hidden border-t border-white/10 bg-noir-900 px-4 py-4 space-y-3">
-          <div className="flex flex-col gap-3">
-            <NavLink to="/" end onClick={() => setMobileOpen(false)} className={linkClass}>
-              <Film className="h-4 w-4" /> Browse Catalog
+        <div className="lg:hidden border-t border-ink-950/10 dark:border-white/10 bg-paper-50 dark:bg-ink-900 px-4 py-4 space-y-3">
+          <div className="flex flex-wrap gap-2">
+            <NavLink to="/" end onClick={() => setMobileOpen(false)} className={navLinkClass}>
+              <Film className="h-3.5 w-3.5" /> Archive
             </NavLink>
-            <NavLink to="/actors" onClick={() => setMobileOpen(false)} className={linkClass}>
-              <Users className="h-4 w-4" /> Cast & Directors
+            <NavLink to="/actors" onClick={() => setMobileOpen(false)} className={navLinkClass}>
+              <Users className="h-3.5 w-3.5" /> Talent
             </NavLink>
-            <NavLink to="/watchlist" onClick={() => setMobileOpen(false)} className={linkClass}>
-              <Bookmark className="h-4 w-4" /> Watchlist
+            <NavLink to="/watchlist" onClick={() => setMobileOpen(false)} className={navLinkClass}>
+              <Bookmark className="h-3.5 w-3.5" /> My Vault
             </NavLink>
           </div>
-          <div className="pt-3 border-t border-white/10 flex items-center gap-3">
+          <div className="pt-3 border-t border-ink-950/10 dark:border-white/10 flex items-center gap-3">
             {user ? (
               <>
-                <span className="text-sm font-semibold text-gold-300">{user.username}</span>
+                <span className="text-sm font-semibold text-vermilion-500">{user.username}</span>
                 <button
                   onClick={handleLogout}
-                  className="ml-auto rounded-full border border-white/15 px-4 py-1.5 text-xs font-semibold text-zinc-200"
+                  className="ml-auto rounded-full border border-ink-950/15 dark:border-white/15 px-4 py-1.5 text-xs font-semibold"
                 >
                   Sign Out
                 </button>
@@ -124,16 +156,16 @@ export default function Navbar() {
                 <Link
                   to="/login"
                   onClick={() => setMobileOpen(false)}
-                  className="rounded-full border border-white/15 px-4 py-1.5 text-sm font-semibold"
+                  className="rounded-full border border-ink-950/15 dark:border-white/15 px-4 py-1.5 text-xs font-semibold"
                 >
                   Sign In
                 </Link>
                 <Link
                   to="/signup"
                   onClick={() => setMobileOpen(false)}
-                  className="rounded-full bg-gold-400 px-4 py-1.5 text-sm font-bold text-noir-950"
+                  className="rounded-full bg-vermilion-500 px-4 py-1.5 text-xs font-bold text-white"
                 >
-                  Join Archive
+                  Join Vault
                 </Link>
               </>
             )}

@@ -5,7 +5,7 @@
 @layer base {
   html {
     scroll-behavior: smooth;
-    font-family: "Plus Jakarta Sans", Inter, system-ui, sans-serif;
+    font-family: "DM Sans", system-ui, sans-serif;
   }
 
   ::-webkit-scrollbar {
@@ -14,20 +14,27 @@
   }
 
   ::-webkit-scrollbar-track {
-    background: #08090c;
+    background: transparent;
   }
 
   ::-webkit-scrollbar-thumb {
-    background: #272c3a;
+    background: #c7bfb0;
     border-radius: 9999px;
   }
 
+  .dark ::-webkit-scrollbar-thumb {
+    background: #2c303d;
+  }
+
   ::-webkit-scrollbar-thumb:hover {
-    background: #d9a83e;
+    background: #d9381e;
   }
 }
 
-.film-grain {
-  background-image: radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 0);
-  background-size: 24px 24px;
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
