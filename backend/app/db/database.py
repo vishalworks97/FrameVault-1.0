@@ -172,9 +172,21 @@ def ensure_initialized(conn: DatabaseConnection) -> None:
     with _INIT_LOCK:
         if conn.target_key in _INITIALIZED_DBS:
             return
-        init_schema(conn)
-        from app.db.seed import seed_database
-        seed_database(conn)
+        if conn.dialect == "postgres":
+            # Prevent concurrent Vercel cold-start instances from racing on schema/seed
+            conn.execute("SELECT pg_advisory_lock(918273645)")
+            try:
+                init_schema(conn)
+                from app.db.seed import seed_database
+                seed_database(conn)
+                conn.commit()
+            finally:
+                conn.execute("SELECT pg_advisory_unlock(918273645)")
+                conn.commit()
+        else:
+            init_schema(conn)
+            from app.db.seed import seed_database
+            seed_database(conn)
         _INITIALIZED_DBS.add(conn.target_key)
 
 
