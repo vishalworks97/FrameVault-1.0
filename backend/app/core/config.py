@@ -7,6 +7,15 @@ ASSETS_DIR = PROJECT_ROOT / "assets"
 FRONTEND_DIST_DIR = PROJECT_ROOT / "frontend" / "dist"
 
 IS_VERCEL = bool(os.getenv("VERCEL") or os.getenv("VERCEL_ENV"))
+
+# Supports Neon / Supabase / Vercel Postgres env vars automatically
+DATABASE_URL = (
+    os.getenv("DATABASE_URL")
+    or os.getenv("POSTGRES_URL")
+    or os.getenv("POSTGRES_URL_NON_POOLING")
+    or ""
+).strip()
+
 DEFAULT_DB_PATH = Path(
     os.getenv(
         "FRAMEVAULT_DB_PATH",

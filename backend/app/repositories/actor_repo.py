@@ -18,7 +18,7 @@ class ActorRepository:
                 FROM actors a
                 LEFT JOIN movie_cast mc ON a.ActorID = mc.ActorID
                 WHERE LOWER(a.FullName) LIKE ? ESCAPE '\\'
-                GROUP BY a.ActorID
+                GROUP BY a.ActorID, a.FullName, a.BirthDate, a.PhotoURL
                 ORDER BY a.FullName ASC
                 """,
                 (f"%{_escape_like(keyword.strip().lower())}%",),
@@ -29,7 +29,7 @@ class ActorRepository:
                 SELECT a.ActorID, a.FullName, a.BirthDate, a.PhotoURL, COUNT(mc.MovieID) AS movie_count
                 FROM actors a
                 LEFT JOIN movie_cast mc ON a.ActorID = mc.ActorID
-                GROUP BY a.ActorID
+                GROUP BY a.ActorID, a.FullName, a.BirthDate, a.PhotoURL
                 ORDER BY a.FullName ASC
                 """
             ).fetchall()
@@ -52,7 +52,7 @@ class ActorRepository:
             FROM actors a
             LEFT JOIN movie_cast mc ON a.ActorID = mc.ActorID
             WHERE a.ActorID = ?
-            GROUP BY a.ActorID
+            GROUP BY a.ActorID, a.FullName, a.BirthDate, a.PhotoURL
             """,
             (actor_id,),
         ).fetchone()
