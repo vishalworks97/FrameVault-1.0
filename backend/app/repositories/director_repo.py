@@ -18,7 +18,7 @@ class DirectorRepository:
                 FROM directors d
                 LEFT JOIN movie_directors md ON d.DirectorID = md.DirectorID
                 WHERE LOWER(d.FullName) LIKE ? ESCAPE '\\'
-                GROUP BY d.DirectorID
+                GROUP BY d.DirectorID, d.FullName, d.BirthDate
                 ORDER BY d.FullName ASC
                 """,
                 (f"%{_escape_like(keyword.strip().lower())}%",),
@@ -29,7 +29,7 @@ class DirectorRepository:
                 SELECT d.DirectorID, d.FullName, d.BirthDate, COUNT(md.MovieID) AS movie_count
                 FROM directors d
                 LEFT JOIN movie_directors md ON d.DirectorID = md.DirectorID
-                GROUP BY d.DirectorID
+                GROUP BY d.DirectorID, d.FullName, d.BirthDate
                 ORDER BY d.FullName ASC
                 """
             ).fetchall()
@@ -51,7 +51,7 @@ class DirectorRepository:
             FROM directors d
             LEFT JOIN movie_directors md ON d.DirectorID = md.DirectorID
             WHERE d.DirectorID = ?
-            GROUP BY d.DirectorID
+            GROUP BY d.DirectorID, d.FullName, d.BirthDate
             """,
             (director_id,),
         ).fetchone()

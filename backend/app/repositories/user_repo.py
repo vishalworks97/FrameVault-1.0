@@ -1,12 +1,12 @@
 from datetime import date
-import sqlite3
 from typing import Optional
 
 from app.core.exceptions import ConflictError
+from app.db.database import INTEGRITY_ERRORS
 
 
 class UserRepository:
-    def __init__(self, conn: sqlite3.Connection):
+    def __init__(self, conn):
         self.conn = conn
 
     def find_by_id(self, user_id: int) -> Optional[dict]:
@@ -40,14 +40,15 @@ class UserRepository:
     def create_user(self, username: str, password_hash: str) -> dict:
         today_str = date.today().isoformat()
         try:
-            cur = self.conn.execute(
+            user_id = self.conn.insert_returning_id(
                 "INSERT INTO users (Username, Password, JoinDate) VALUES (?, ?, ?)",
                 (username.strip(), password_hash, today_str),
+                "UserID",
             )
-        except sqlite3.IntegrityError as exc:
+        except INTEGRITY_ERRORS as exc:
             raise ConflictError("Username already exists") from exc
         return {
-            "userId": cur.lastrowid,
+            "userId": user_id,
             "username": username.strip(),
             "joinDate": today_str,
         }

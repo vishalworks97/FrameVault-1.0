@@ -12,7 +12,12 @@ if str(BACKEND_DIR) not in sys.path:
 
 from app.core.config import JWT_ALGORITHM, JWT_SECRET  # noqa: E402
 from app.core.rate_limit import auth_rate_limiter  # noqa: E402
-from app.db.database import get_db, set_db_path  # noqa: E402
+from app.db.database import (  # noqa: E402
+    CaseInsensitiveRow,
+    _translate_placeholders,
+    get_db,
+    set_db_path,
+)
 from app.main import create_app  # noqa: E402
 
 
@@ -288,3 +293,15 @@ def test_spa_and_static_assets_served(client: TestClient):
     actor = client.get("/assets/actors/bale.jpg")
     assert actor.status_code == 200
     assert actor.headers["content-type"].startswith("image/")
+
+
+def test_postgres_adapter_helpers():
+    sql = "SELECT * FROM movies WHERE Title LIKE ? AND Description != 'what?'"
+    translated = _translate_placeholders(sql, "postgres")
+    assert translated == "SELECT * FROM movies WHERE Title LIKE %s AND Description != 'what?'"
+
+    row = CaseInsensitiveRow(["movieid", "title"], (42, "Inception"))
+    assert row[0] == 42
+    assert row["MovieID"] == 42
+    assert row["movieid"] == 42
+    assert row["Title"] == "Inception"

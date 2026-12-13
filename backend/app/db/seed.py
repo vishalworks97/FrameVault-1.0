@@ -283,7 +283,7 @@ MOVIES = [
 ]
 
 
-def seed_database(conn: sqlite3.Connection) -> None:
+def seed_database(conn) -> None:
     """Populate initial catalog, cast, directors, genres, users, reviews, and watchlist if DB is empty."""
     existing_count = conn.execute("SELECT COUNT(*) FROM movies").fetchone()[0]
     if existing_count > 0:
@@ -292,53 +292,56 @@ def seed_database(conn: sqlite3.Connection) -> None:
     # 1. Genres
     genre_ids: dict[str, int] = {}
     for g_name in GENRES:
-        cur = conn.execute("INSERT INTO genres (GenreName) VALUES (?)", (g_name,))
-        genre_ids[g_name] = cur.lastrowid
+        genre_ids[g_name] = conn.insert_returning_id(
+            "INSERT INTO genres (GenreName) VALUES (?)",
+            (g_name,),
+            "GenreID",
+        )
 
     # 2. Directors
     director_ids: dict[str, int] = {}
     for d_name, d_dob in DIRECTORS:
-        cur = conn.execute(
+        director_ids[d_name] = conn.insert_returning_id(
             "INSERT INTO directors (FullName, BirthDate) VALUES (?, ?)",
             (d_name, d_dob),
+            "DirectorID",
         )
-        director_ids[d_name] = cur.lastrowid
 
     # 3. Actors
     actor_ids: dict[str, int] = {}
     for key, (a_name, a_dob, photo_file) in ACTORS.items():
-        cur = conn.execute(
+        actor_ids[key] = conn.insert_returning_id(
             "INSERT INTO actors (FullName, BirthDate, PhotoURL) VALUES (?, ?, ?)",
             (a_name, a_dob, f"/assets/actors/{photo_file}"),
+            "ActorID",
         )
-        actor_ids[key] = cur.lastrowid
 
     # 4. Movies + Junction Links
     movie_ids: dict[str, int] = {}
     for title, year, runtime, content_rating, poster_file, desc, g_list, d_list, a_keys in MOVIES:
-        cur = conn.execute(
+        m_id = conn.insert_returning_id(
             """
             INSERT INTO movies (Title, ReleaseYear, Runtime, Description, PosterURL, ContentRating)
             VALUES (?, ?, ?, ?, ?, ?)
             """,
             (title, year, runtime, desc, f"/assets/posters/{poster_file}", content_rating),
+            "MovieID",
         )
-        m_id = cur.lastrowid
         movie_ids[poster_file] = m_id
 
         for g_name in g_list:
             conn.execute(
-                "INSERT OR IGNORE INTO movie_genres (MovieID, GenreID) VALUES (?, ?)",
+                "INSERT INTO movie_genres (MovieID, GenreID) VALUES (?, ?) ON CONFLICT DO NOTHING",
                 (m_id, genre_ids[g_name]),
             )
         for d_name in d_list:
             conn.execute(
-                "INSERT OR IGNORE INTO movie_directors (MovieID, DirectorID) VALUES (?, ?)",
+                "INSERT INTO movie_directors (MovieID, DirectorID) VALUES (?, ?) ON CONFLICT DO NOTHING",
                 (m_id, director_ids[d_name]),
             )
         for a_key in a_keys:
             conn.execute(
-                "INSERT OR IGNORE INTO movie_cast (MovieID, ActorID) VALUES (?, ?)",
+                "INSERT INTO movie_cast (MovieID, ActorID) VALUES (?, ?) ON CONFLICT DO NOTHING",
                 (m_id, actor_ids[a_key]),
             )
 
@@ -349,11 +352,11 @@ def seed_database(conn: sqlite3.Connection) -> None:
     ]
     user_ids: dict[str, int] = {}
     for uname, pw_hash, jdate in demo_users:
-        cur = conn.execute(
+        user_ids[uname] = conn.insert_returning_id(
             "INSERT INTO users (Username, Password, JoinDate) VALUES (?, ?, ?)",
             (uname, pw_hash, jdate),
+            "UserID",
         )
-        user_ids[uname] = cur.lastrowid
 
     # 6. Initial Reviews across flagship films
     sample_reviews = [
@@ -376,8 +379,9 @@ def seed_database(conn: sqlite3.Connection) -> None:
     for uname, poster, rating, text, rdate in sample_reviews:
         conn.execute(
             """
-            INSERT OR IGNORE INTO reviews (UserID, MovieID, Rating, ReviewText, ReviewDate)
+            INSERT INTO reviews (UserID, MovieID, Rating, ReviewText, ReviewDate)
             VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT DO NOTHING
             """,
             (user_ids[uname], movie_ids[poster], rating, text, rdate),
         )
@@ -385,7 +389,7 @@ def seed_database(conn: sqlite3.Connection) -> None:
     # 7. Initial Watchlist for demo user
     for poster in ["br2049.jpg", "seven.jpg", "parasite.jpg", "dune2.jpg"]:
         conn.execute(
-            "INSERT OR IGNORE INTO watchlist (UserID, MovieID) VALUES (?, ?)",
+            "INSERT INTO watchlist (UserID, MovieID) VALUES (?, ?) ON CONFLICT DO NOTHING",
             (user_ids["noir_critic"], movie_ids[poster]),
         )
 

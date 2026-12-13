@@ -1,11 +1,10 @@
-import sqlite3
 from typing import List
 
 from app.repositories.movie_repo import MovieRepository
 
 
 class WatchlistRepository:
-    def __init__(self, conn: sqlite3.Connection):
+    def __init__(self, conn):
         self.conn = conn
         self.movie_repo = MovieRepository(conn)
 
@@ -18,7 +17,7 @@ class WatchlistRepository:
 
     def add(self, user_id: int, movie_id: int) -> None:
         self.conn.execute(
-            "INSERT OR IGNORE INTO watchlist (UserID, MovieID) VALUES (?, ?)",
+            "INSERT INTO watchlist (UserID, MovieID) VALUES (?, ?) ON CONFLICT DO NOTHING",
             (user_id, movie_id),
         )
 

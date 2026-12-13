@@ -1,12 +1,12 @@
 from datetime import date
-import sqlite3
 from typing import List, Optional
 
 from app.core.exceptions import ConflictError
+from app.db.database import INTEGRITY_ERRORS
 
 
 class ReviewRepository:
-    def __init__(self, conn: sqlite3.Connection):
+    def __init__(self, conn):
         self.conn = conn
 
     def find_by_movie(self, movie_id: int) -> List[dict]:
@@ -65,16 +65,17 @@ class ReviewRepository:
     def add_review(self, user_id: int, movie_id: int, rating: float, comment: str) -> dict:
         today_str = date.today().isoformat()
         try:
-            cur = self.conn.execute(
+            review_id = self.conn.insert_returning_id(
                 """
                 INSERT INTO reviews (UserID, MovieID, Rating, ReviewText, ReviewDate)
                 VALUES (?, ?, ?, ?, ?)
                 """,
                 (user_id, movie_id, round(float(rating), 1), comment.strip(), today_str),
+                "ReviewID",
             )
-        except sqlite3.IntegrityError as exc:
+        except INTEGRITY_ERRORS as exc:
             raise ConflictError("You have already reviewed this movie") from exc
-        return self.find_by_id(cur.lastrowid)
+        return self.find_by_id(review_id)
 
     def update_review(self, review_id: int, rating: float, comment: str) -> Optional[dict]:
         today_str = date.today().isoformat()
